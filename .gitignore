@@ -1,0 +1,7 @@
+node_modules/
+dist/
+miniapp/node_modules/
+miniapp/dist/
+.env
+*.log
+*.tsbuildinfo

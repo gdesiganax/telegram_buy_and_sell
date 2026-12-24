@@ -1,0 +1,70 @@
+@import "tailwindcss";
+
+/* Telegram theme -> CSS variables (overwritten at runtime from WebApp.themeParams). */
+:root {
+  --app-bg: #ffffff;
+  --app-secondary-bg: #f1f1f4;
+  --app-section-bg: #ffffff;
+  --app-text: #0f0f10;
+  --app-hint: #8e8e93;
+  --app-subtitle: #8e8e93;
+  --app-link: #2481cc;
+  --app-accent: #2481cc;
+  --app-button: #2481cc;
+  --app-button-text: #ffffff;
+  --app-destructive: #e53935;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-scheme="light"]) {
+    --app-bg: #17212b;
+    --app-secondary-bg: #0e1621;
+    --app-section-bg: #17212b;
+    --app-text: #f5f5f5;
+    --app-hint: #708499;
+    --app-subtitle: #708499;
+    --app-link: #6ab3f3;
+    --app-accent: #6ab3f3;
+    --app-button: #5288c1;
+    --app-button-text: #ffffff;
+    --app-destructive: #ec3942;
+  }
+}
+
+@theme inline {
+  --color-bg: var(--app-bg);
+  --color-bg2: var(--app-secondary-bg);
+  --color-section: var(--app-section-bg);
+  --color-fg: var(--app-text);
+  --color-hint: var(--app-hint);
+  --color-subtitle: var(--app-subtitle);
+  --color-link: var(--app-link);
+  --color-accent: var(--app-accent);
+  --color-primary: var(--app-button);
+  --color-on-primary: var(--app-button-text);
+  --color-danger: var(--app-destructive);
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--app-secondary-bg);
+  color: var(--app-text);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior: none;
+}
+
+input,
+select,
+textarea,
+button {
+  font: inherit;
+  color: inherit;
+}

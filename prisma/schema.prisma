@@ -1,0 +1,248 @@
+// Prisma schema: MySQL. All money is stored in kobo (1 NGN = 100 kobo).
+// Records reference each other by Telegram id / shortCode strings (no FK constraints),
+// which keeps the schema compatible with PlanetScale/Vitess as well as plain MySQL.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  USER
+  ADMIN
+}
+
+enum MediaType {
+  PHOTO
+  VIDEO
+}
+
+enum ListingStatus {
+  ACTIVE
+  PAUSED
+  DELETED // removed by the seller
+  REMOVED // taken down by an admin
+}
+
+enum OrderStatus {
+  PENDING // checkout created, not paid yet
+  PAID // payment confirmed, delivery pending
+  DELIVERED // original sent to the buyer
+  FAILED // abandoned / superseded checkout
+  REFUNDED // refund issued by an admin
+}
+
+// Per-order state of the seller's earnings.
+enum PayoutStatus {
+  PENDING // in the seller's available balance
+  PROCESSING // part of a withdrawal request that hasn't been paid yet
+  TRANSFERRED // paid to the seller
+  FAILED // legacy: per-order transfer failed
+  CANCELLED // no payout (order refunded)
+}
+
+enum WithdrawalStatus {
+  REQUESTED // seller asked to withdraw; waiting for an admin
+  PROCESSING // Paystack transfer sent, waiting for confirmation
+  PAID
+  FAILED // transfer failed; money returned to the seller's balance
+  REJECTED // rejected by an admin or cancelled by the seller; money returned to balance
+}
+
+enum PayoutMethod {
+  PAYSTACK
+  MANUAL
+}
+
+enum RefundStatus {
+  PENDING
+  PROCESSED
+  FAILED
+}
+
+enum DisputeStatus {
+  OPEN
+  REFUNDED
+  REJECTED
+}
+
+enum ReportStatus {
+  OPEN
+  ACTIONED // listing taken down / user banned
+  DISMISSED
+}
+
+model User {
+  id                    Int       @id @default(autoincrement())
+  tgId                  String    @unique @db.VarChar(32)
+  username              String?   @db.VarChar(64)
+  firstName             String?   @db.VarChar(128)
+  lastName              String?   @db.VarChar(128)
+  role                  UserRole  @default(USER)
+  // Payout bank (seller side)
+  bankCode              String?   @db.VarChar(16)
+  bankName              String?   @db.VarChar(128)
+  accountNumber         String?   @db.VarChar(16)
+  accountName           String?   @db.VarChar(191)
+  transferRecipientCode String?   @db.VarChar(64)
+  // Moderation
+  bannedAt              DateTime?
+  banReason             String?   @db.VarChar(500)
+  bannedByTgId          String?   @db.VarChar(32)
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  @@index([role])
+  @@index([bannedAt])
+}
+
+model GroupConfig {
+  id                Int      @id @default(autoincrement())
+  groupChatId       String   @unique @db.VarChar(32)
+  title             String?  @db.VarChar(255)
+  addedByTgId       String   @db.VarChar(32)
+  launcherMessageId Int?
+  createdAt         DateTime @default(now())
+
+  @@index([addedByTgId])
+}
+
+model MediaListing {
+  id                    Int           @id @default(autoincrement())
+  shortCode             String        @unique @db.VarChar(16)
+  sellerTgId            String        @db.VarChar(32)
+  groupChatId           String        @db.VarChar(32)
+  title                 String        @db.VarChar(120)
+  description           String?       @db.Text
+  priceKobo             Int
+  fileId                String        @db.VarChar(255)
+  mediaType             MediaType
+  status                ListingStatus @default(ACTIVE)
+  salesCount            Int           @default(0)
+  groupMessageId        Int?
+  storageMessageId      Int?
+  ownershipConfirmedAt  DateTime?
+  thumbFileId           String?       @db.VarChar(255) // small Telegram copy, for the admin uploads list
+  // Silent admin review: never shown to sellers. Uploads go live immediately; admins check them later.
+  reviewedAt            DateTime?
+  reviewedByTgId        String?       @db.VarChar(32)
+  removedReason         String?       @db.VarChar(500)
+  removedByTgId         String?       @db.VarChar(32)
+  createdAt             DateTime      @default(now())
+
+  @@index([sellerTgId, createdAt])
+  @@index([groupChatId])
+  @@index([status, createdAt])
+  @@index([reviewedAt, createdAt])
+}
+
+model MediaOrder {
+  id                 Int           @id @default(autoincrement())
+  reference          String        @unique @db.VarChar(64) // also the Paystack transaction reference
+  mediaShortCode     String        @db.VarChar(16)
+  buyerTgId          String        @db.VarChar(32)
+  sellerTgId         String        @db.VarChar(32)
+  amountKobo         Int
+  feeKobo            Int
+  totalKobo          Int
+  // Paystack Checkout
+  authorizationUrl   String?       @db.VarChar(255)
+  paystackAccessCode String?       @db.VarChar(64)
+  paystackReference  String?       @unique @db.VarChar(128) // reference of the confirmed charge
+  paymentChannel     String?       @db.VarChar(32)
+  status             OrderStatus   @default(PENDING)
+  // Seller payout (admin approved)
+  payoutStatus       PayoutStatus  @default(PENDING)
+  withdrawalId       Int?
+  payoutReference    String?       @unique @db.VarChar(64)
+  payoutMethod       PayoutMethod?
+  payoutApprovedBy   String?       @db.VarChar(32)
+  payoutApprovedAt   DateTime?
+  payoutNote         String?       @db.VarChar(500)
+  // Refund
+  refundStatus       RefundStatus?
+  refundAmountKobo   Int?
+  refundReason       String?       @db.VarChar(500)
+  refundedByTgId     String?       @db.VarChar(32)
+  refundedAt         DateTime?
+  createdAt          DateTime      @default(now())
+  paidAt             DateTime?
+  deliveredAt        DateTime?
+
+  @@index([buyerTgId, mediaShortCode, status])
+  @@index([sellerTgId, status])
+  @@index([status, payoutStatus])
+  @@index([status, createdAt])
+  @@index([withdrawalId])
+}
+
+/** A seller's request to cash out their balance. Bank details are a snapshot taken at request time. */
+model Withdrawal {
+  id              Int              @id @default(autoincrement())
+  sellerTgId      String           @db.VarChar(32)
+  amountKobo      Int
+  orderCount      Int
+  status          WithdrawalStatus @default(REQUESTED)
+  bankCode        String           @db.VarChar(16)
+  bankName        String?          @db.VarChar(128)
+  accountNumber   String           @db.VarChar(16)
+  accountName     String           @db.VarChar(191)
+  method          PayoutMethod?
+  payoutReference String?          @unique @db.VarChar(64)
+  approvedByTgId  String?          @db.VarChar(32)
+  approvedAt      DateTime?
+  note            String?          @db.VarChar(500)
+  failureReason   String?          @db.VarChar(500)
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+
+  @@index([sellerTgId, status])
+  @@index([status, createdAt])
+}
+
+model Dispute {
+  id             Int           @id @default(autoincrement())
+  orderReference String        @db.VarChar(64)
+  openedByTgId   String        @db.VarChar(32)
+  reason         String        @db.VarChar(1000)
+  source         String        @default("BUYER") @db.VarChar(16) // BUYER | PAYSTACK
+  status         DisputeStatus @default(OPEN)
+  resolutionNote String?       @db.VarChar(1000)
+  resolvedByTgId String?       @db.VarChar(32)
+  resolvedAt     DateTime?
+  createdAt      DateTime      @default(now())
+
+  @@index([status, createdAt])
+  @@index([orderReference])
+}
+
+model Report {
+  id             Int          @id @default(autoincrement())
+  shortCode      String       @db.VarChar(16)
+  reporterTgId   String       @db.VarChar(32)
+  reason         String       @db.VarChar(500)
+  status         ReportStatus @default(OPEN)
+  resolvedByTgId String?      @db.VarChar(32)
+  resolvedAt     DateTime?
+  createdAt      DateTime     @default(now())
+
+  @@unique([shortCode, reporterTgId])
+  @@index([status, createdAt])
+}
+
+model AuditEvent {
+  id        Int      @id @default(autoincrement())
+  type      String   @db.VarChar(64)
+  actorTgId String?  @db.VarChar(32)
+  entityId  String?  @db.VarChar(128)
+  metadata  Json?
+  createdAt DateTime @default(now())
+
+  @@index([type, createdAt])
+  @@index([entityId])
+  @@index([createdAt])
+}

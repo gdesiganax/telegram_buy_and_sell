@@ -1,0 +1,43 @@
+# Render Blueprint: one Node Web Service serves the bot webhook, the Mini App API,
+# the Paystack webhook and the built Mini App. MySQL is external (DATABASE_URL).
+services:
+  - type: web
+    name: telegram-media-market
+    runtime: node
+    # Use an always-on plan: the free plan sleeps, which delays webhooks and pauses the payout sweeper.
+    plan: starter
+    region: frankfurt
+    # --include=dev: NODE_ENV=production would otherwise skip TypeScript/Vite/Tailwind during the build.
+    buildCommand: npm install --include=dev && npx prisma generate && npm run build && cd miniapp && npm install --include=dev && npm run build
+    # `npm start` applies pending Prisma migrations, then starts the server.
+    startCommand: npm start
+    healthCheckPath: /healthz
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: "22"
+      - key: DATABASE_URL
+        sync: false
+      - key: BOT_TOKEN
+        sync: false
+      # Optional: defaults to Render's RENDER_EXTERNAL_URL (https://<service>.onrender.com).
+      - key: WEBHOOK_URL
+        sync: false
+      - key: MEDIA_STORAGE_CHANNEL_ID
+        sync: false
+      - key: MINIAPP_SHORT_NAME
+        sync: false
+      - key: PAYSTACK_SECRET_KEY
+        sync: false
+      - key: PAYSTACK_PUBLIC_KEY
+        sync: false
+      - key: SUPER_ADMIN_TG_ID
+        sync: false
+      - key: PLATFORM_FEE_PERCENT
+        value: "5"
+      - key: MIN_PLATFORM_FEE_KOBO
+        value: "10000"
+      - key: MIN_WITHDRAWAL_KOBO
+        value: "50000"

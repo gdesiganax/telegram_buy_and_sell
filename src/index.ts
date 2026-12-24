@@ -1,0 +1,79 @@
+import { env } from "./config/env";
+import { bot } from "./bot/bot";
+import { registerHandlers } from "./bot/handlers";
+import { log } from "./lib/logger";
+import { prisma } from "./lib/prisma";
+import { TELEGRAM_WEBHOOK_PATH, TELEGRAM_WEBHOOK_SECRET, createApp } from "./server/app";
+import { startBackgroundJobs } from "./services/orders";
+
+const ALLOWED_UPDATES = ["message", "callback_query", "my_chat_member"] as const;
+
+async function configureBotProfile() {
+  await bot.api.setMyCommands([
+    { command: "start", description: "Main menu" },
+    { command: "purchases", description: "My purchases & sales" },
+    { command: "sell", description: "Sell a photo or video" },
+    { command: "help", description: "How it works" },
+    { command: "id", description: "Show my Telegram id" },
+  ]);
+  await bot.api.setMyCommands(
+    [
+      { command: "setup", description: "Connect this group (admins)" },
+      { command: "sell", description: "Sell a photo or video here" },
+    ],
+    { scope: { type: "all_group_chats" } },
+  );
+  if (env.WEBHOOK_URL) {
+    // Menu button in private chats opens the Mini App.
+    await bot.api.setChatMenuButton({ menu_button: { type: "web_app", text: "Open", web_app: { url: `${env.WEBHOOK_URL}/` } } });
+  }
+}
+
+async function main() {
+  await prisma.$connect();
+  registerHandlers();
+  await bot.init(); // loads bot.botInfo (username used in deep links)
+  log.info(`bot @${bot.botInfo.username} initialised`, { mode: env.NODE_ENV });
+
+  await configureBotProfile().catch((err) => log.warn("could not set bot commands/menu", { err: String(err) }));
+
+  const app = createApp();
+  const server = app.listen(env.PORT, () => log.info(`HTTP server listening on :${env.PORT}`));
+  server.requestTimeout = 120_000; // allow slow mobile uploads
+
+  if (env.isProduction) {
+    await bot.api.setWebhook(`${env.WEBHOOK_URL}${TELEGRAM_WEBHOOK_PATH}`, {
+      secret_token: TELEGRAM_WEBHOOK_SECRET,
+      allowed_updates: [...ALLOWED_UPDATES],
+      drop_pending_updates: false,
+      max_connections: 40,
+    });
+    log.info("telegram webhook set");
+  } else {
+    // bot.start() removes any webhook and long-polls.
+    void bot.start({
+      allowed_updates: [...ALLOWED_UPDATES],
+      onStart: () => log.info("bot long polling started (development)"),
+    });
+  }
+
+  const sweeper = startBackgroundJobs();
+
+  const shutdown = async (signal: string) => {
+    log.info(`received ${signal}, shutting down`);
+    clearInterval(sweeper);
+    if (!env.isProduction) await bot.stop().catch(() => undefined);
+    server.close();
+    await prisma.$disconnect().catch(() => undefined);
+    process.exit(0);
+  };
+  process.once("SIGTERM", () => void shutdown("SIGTERM"));
+  process.once("SIGINT", () => void shutdown("SIGINT"));
+}
+
+process.on("unhandledRejection", (reason) => log.error("unhandled rejection", { reason: String(reason) }));
+
+main().catch((err) => {
+  log.error("fatal startup error", err);
+  process.exit(1);
+});
