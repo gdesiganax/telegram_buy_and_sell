@@ -14,7 +14,7 @@ interface ItemResponse {
 
 const POLL_MS = 5000;
 
-export default function CheckoutPage({ navigate, shortCode }: { navigate: Navigate; shortCode: string }) {
+export default function CheckoutPage({ navigate, shortCode, openReport = false }: { navigate: Navigate; shortCode: string; openReport?: boolean }) {
   const [item, setItem] = useState<Item | null>(null);
   const [owned, setOwned] = useState(false);
   const [order, setOrder] = useState<Order | null>(null);
@@ -22,7 +22,7 @@ export default function CheckoutPage({ navigate, shortCode }: { navigate: Naviga
   const [sending, setSending] = useState(false);
   const [checking, setChecking] = useState(false);
   const [openedPay, setOpenedPay] = useState(false);
-  const [reportOpen, setReportOpen] = useState(false);
+  const [reportOpen, setReportOpen] = useState(openReport);
   const [reasons, setReasons] = useState<string[]>([]);
   const notified = useRef(false);
 

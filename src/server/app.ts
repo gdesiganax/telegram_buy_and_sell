@@ -67,8 +67,13 @@ export function createApp() {
   app.use("/api", apiErrorHandler);
 
   // Mini App static build (single service: API + frontend on one URL).
-  const distDir = path.resolve(process.cwd(), "miniapp", "dist");
-  if (fs.existsSync(distDir)) {
+  // Look next to the compiled server (dist/server -> ../../miniapp/dist) and in the working directory,
+  // so it works whatever folder the process is started from.
+  const distDir =
+    [path.resolve(__dirname, "..", "..", "miniapp", "dist"), path.resolve(process.cwd(), "miniapp", "dist")].find((d) =>
+      fs.existsSync(path.join(d, "index.html")),
+    ) ?? path.resolve(process.cwd(), "miniapp", "dist");
+  if (fs.existsSync(path.join(distDir, "index.html"))) {
     app.use(
       express.static(distDir, {
         index: false,
@@ -85,7 +90,9 @@ export function createApp() {
     });
   } else {
     app.get("/", (_req, res) => {
-      res.type("text").send("Mini App build not found. Run `npm run miniapp:build` (or `npm --prefix miniapp run dev` in development).");
+      res
+        .type("text")
+        .send("Mini App build not found. Set the Render Build Command to `npm install --include=dev && npm run build` (it builds the server and the Mini App), then redeploy.");
     });
   }
 

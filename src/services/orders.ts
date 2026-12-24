@@ -124,14 +124,14 @@ export function paymentInstructions(listing: MediaListing, order: MediaOrder) {
     `🔒 <b>${escapeHtml(listing.title)}</b>\n\n` +
     `Price ${formatNaira(order.amountKobo)} + service fee ${formatNaira(order.feeKobo)}\n` +
     `<b>Total: ${formatNaira(order.totalKobo)}</b>\n\n` +
-    `Tap <b>Pay</b> to pay securely with Paystack (card, bank transfer or USSD). ` +
+    `Tap <b>Open checkout</b> to pay securely with Paystack (card, bank transfer or USSD). ` +
     `Your file is sent here automatically as soon as the payment is confirmed.\n\n` +
     `Reference: <code>${order.reference}</code>`;
 
   const kb = new InlineKeyboard();
-  if (order.authorizationUrl) kb.url(`💳 Pay ${formatNaira(order.totalKobo)}`, order.authorizationUrl).row();
   const url = miniAppUrl({ screen: "checkout", code: listing.shortCode });
-  if (url) kb.webApp("📱 Open checkout", url);
+  if (url) kb.webApp(`🔓 Open checkout · ${formatNaira(order.totalKobo)}`, url);
+  else if (order.authorizationUrl) kb.url(`💳 Pay ${formatNaira(order.totalKobo)}`, order.authorizationUrl);
   return { text, reply_markup: kb };
 }
 

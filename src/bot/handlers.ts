@@ -31,7 +31,8 @@ function mainMenu(user: User) {
   const admin = miniAppUrl({ screen: "admin" });
   if (home) kb.webApp("📱 Open Mini App", home).row();
   if (wallet) kb.webApp("💰 Balance & Withdraw", wallet).row();
-  kb.text("🧾 My Purchases / Sales", "menu:history");
+  if (home) kb.webApp("🧾 My Purchases / Sales", home);
+  else kb.text("🧾 My Purchases / Sales", "menu:history");
   if (admin && isAdminUser(user)) kb.row().webApp("🛡 Admin", admin);
   return kb;
 }
@@ -91,7 +92,7 @@ async function postLauncher(groupChatId: string, title: string | undefined) {
   const msg = await bot.api.sendMessage(
     groupChatId,
     `📸 <b>Sell photos & videos${title ? ` in ${escapeHtml(title)}` : ""}</b>\n\n` +
-      `Post a locked photo or video with a price. Members see a blurred preview and unlock it by bank transfer. ` +
+      `Post a locked photo or video with a price. Members see a blurred preview and unlock it with Paystack (card, transfer or USSD). ` +
       `You get paid straight to your bank account.\n\nTap below to start.`,
     { parse_mode: "HTML", reply_markup: kb },
   );
@@ -169,8 +170,8 @@ export function registerHandlers() {
   // /start [payload] (private chat)
   bot.command("start", async (ctx) => {
     if (ctx.chat.type !== "private" || !ctx.from) {
-      await ctx.reply("Open me in a private chat to get started.", {
-        reply_markup: new InlineKeyboard().url("Open bot", startLink("menu")),
+      await ctx.reply("Tap below to open the app.", {
+        reply_markup: new InlineKeyboard().url("📱 Open Mini App", startAppLink("home")),
       });
       return;
     }
@@ -244,6 +245,7 @@ export function registerHandlers() {
     } catch (err) {
       if (!isForbidden(err)) throw err;
       const deepLink = startLink(`unlock_${shortCode}`);
+      // (Posts created after the Mini App update use startapp URL buttons and never reach this handler.)
       // Telegram opens t.me/<bot>?start=... links passed to answerCallbackQuery directly.
       await ctx.answerCallbackQuery({ url: deepLink }).catch(() => ctx.answerCallbackQuery());
       if (ctx.chat && isGroupChat(ctx)) {
@@ -388,7 +390,10 @@ async function sendHistory(ctx: Context, tgId: string) {
 
   const kb = new InlineKeyboard();
   purchases.slice(0, 5).forEach((p) => {
-    kb.text(`📥 ${truncate(titles.get(p.mediaShortCode) ?? p.mediaShortCode, 28)}`, `redeliver:${p.mediaShortCode}`).row();
+    const label = `📥 ${truncate(titles.get(p.mediaShortCode) ?? p.mediaShortCode, 28)}`;
+    const itemUrl = miniAppUrl({ screen: "checkout", code: p.mediaShortCode });
+    if (itemUrl) kb.webApp(label, itemUrl).row();
+    else kb.text(label, `redeliver:${p.mediaShortCode}`).row();
   });
   const url = miniAppUrl();
   if (url) kb.webApp("📱 Open Mini App", url);

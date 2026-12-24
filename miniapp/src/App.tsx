@@ -81,7 +81,7 @@ export default function App() {
     case "sell":
       return <SellMediaPage navigate={navigate} groupChatId={route.groupChatId ?? launchGroup} />;
     case "checkout":
-      return <CheckoutPage navigate={navigate} shortCode={route.shortCode} />;
+      return <CheckoutPage navigate={navigate} shortCode={route.shortCode} openReport={route.report} />;
     default:
       return <HomePage navigate={navigate} launchGroup={launchGroup} />;
   }

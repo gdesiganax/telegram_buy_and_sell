@@ -1,5 +1,6 @@
 import type { MediaType } from "@prisma/client";
 import { InlineKeyboard, InputFile } from "grammy";
+import { startAppLink } from "../bot/links";
 import type { Message } from "grammy/types";
 import sharp from "sharp";
 import { env } from "../config/env";
@@ -128,10 +129,12 @@ export function listingCaption(l: { title: string; description: string | null; p
 }
 
 export function unlockKeyboard(shortCode: string, priceKobo: number) {
+  // URL buttons with startapp links open the Mini App straight from the group
+  // (web_app buttons are not allowed in groups).
   return new InlineKeyboard()
-    .text(`🔓 Unlock & Pay ${formatNaira(priceKobo)}`, `unlock_media:${shortCode}`)
+    .url(`🔓 Unlock & Pay ${formatNaira(priceKobo)}`, startAppLink(`unlock_${shortCode}`))
     .row()
-    .text("🚩 Report", `report_media:${shortCode}`);
+    .url("🚩 Report", startAppLink(`report_${shortCode}`));
 }
 
 export interface CreateListingInput {

@@ -7,8 +7,9 @@ services:
     # Use an always-on plan: the free plan sleeps, which delays webhooks and pauses the payout sweeper.
     plan: starter
     region: frankfurt
+    # `npm run build` = prisma generate + compile the server + install and build the Mini App (miniapp/dist).
     # --include=dev: NODE_ENV=production would otherwise skip TypeScript/Vite/Tailwind during the build.
-    buildCommand: npm install --include=dev && npx prisma generate && npm run build && cd miniapp && npm install --include=dev && npm run build
+    buildCommand: npm install --include=dev && npm run build
     # `npm start` applies pending Prisma migrations, then starts the server.
     startCommand: npm start
     healthCheckPath: /healthz

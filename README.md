@@ -16,7 +16,7 @@ People sell their own photos and videos inside Telegram groups. The group sees a
 Seller (Mini App) ──upload + "this is my own content" ──▶ private storage channel → file_id
                                    └─ sharp blur(35) preview ──▶ group post: "🔓 Unlock & Pay ₦X" · "🚩 Report"
 
-Buyer taps Unlock ─▶ bot DMs a "💳 Pay ₦X" Paystack Checkout link
+Buyer taps Unlock ─▶ Mini App checkout opens right there ─▶ "Pay" opens Paystack Checkout
 Buyer pays ───────▶ money settles in YOUR Paystack account
                └──▶ charge.success webhook ─▶ verify with Paystack ─▶ PAID ─▶ original sent to buyer's DM (DELIVERED)
 
@@ -104,7 +104,7 @@ The viewer loads files through `/api/admin-media/...` using signed links that ex
 
 1. **Create the bot:** in [@BotFather](https://t.me/BotFather), send `/newbot` and copy the token into `BOT_TOKEN`.
 2. **Allow groups:** BotFather → your bot → *Bot Settings* → *Allow Groups* → **On**. Group privacy can stay on, because the bot only needs commands and button presses.
-3. **Configure the Mini App.** Group posts must use `t.me` links, because Telegram does not allow `web_app` buttons in groups. Pick one option:
+3. **Configure the Mini App (required).** Every bot button opens the Mini App. In groups (Unlock, Report, Sell) that has to go through `t.me/...?startapp=` links, because Telegram does not allow `web_app` buttons in groups, and those links only work once a Mini App is set up here. Pick one option:
    - **Main Mini App (simplest):** BotFather → your bot → *Bot Settings* → *Configure Mini App* → *Enable Mini App*, then set the URL to `https://<your-service>.onrender.com/`. Links look like `https://t.me/<bot>?startapp=sell_<groupId>`. Leave `MINIAPP_SHORT_NAME` empty.
    - **Named Mini App:** send `/newapp` with the same URL and pick a short name, e.g. `market`. Set `MINIAPP_SHORT_NAME=market`. Links look like `https://t.me/<bot>/market?startapp=...`.
 4. **Create the storage channel (`MEDIA_STORAGE_CHANNEL_ID`):**
@@ -161,13 +161,15 @@ You only need a standard Paystack account. **Dedicated Virtual Accounts are not 
 1. Push this repository to GitHub or GitLab.
 2. In Render, choose **New → Blueprint** and select the repository. Render reads `render.yaml` and creates one Web Service.
    (To set it up by hand instead: **New → Web Service**, Runtime *Node*, with these commands.)
-   - **Build command:** `npm install --include=dev && npx prisma generate && npm run build && cd miniapp && npm install --include=dev && npm run build`
+   - **Build command:** `npm install --include=dev && npm run build` (`npm run build` generates the Prisma client, compiles the server **and** installs and builds the Mini App into `miniapp/dist`)
    - **Start command:** `npm start`
    - **Health check path:** `/healthz`
 3. Fill in the environment variables listed in `.env.example`, including **`SUPER_ADMIN_TG_ID`** (your Telegram id: deploy once, send `/id` to the bot, set it, then redeploy). `WEBHOOK_URL` is optional on Render: it defaults to the service's `RENDER_EXTERNAL_URL`. Set it if you use a custom domain.
 4. Deploy. On boot, the server applies migrations, sets the Telegram webhook to `<WEBHOOK_URL>/api/telegram/webhook`, registers the bot commands, and sets the chat menu button to open the Mini App.
 5. Point BotFather's Mini App URL (step 1.3) and Paystack's webhook URL (step 3.2) at the service URL.
 
+> If the service URL shows *"Mini App build not found"*, the Build Command skipped the Mini App. Set it to the one above (Render → your service → *Settings* → *Build & Deploy*), then *Manual Deploy → Clear build cache & deploy*. Don't put build steps in the Start Command: it runs on every restart and Render times out services that take too long to open their port.
+>
 > `--include=dev` matters: with `NODE_ENV=production`, a plain `npm install` skips devDependencies such as TypeScript, Vite and Tailwind, and the build fails.
 >
 > Use an always-on instance type (Starter or above). The free tier sleeps when idle, which delays Telegram and Paystack webhooks and pauses the retry sweeper.
@@ -194,7 +196,7 @@ To receive Paystack webhooks locally, tunnel port 3000 and set the Paystack test
 ### Verify the build
 
 ```bash
-npx prisma generate && npm run build && (cd miniapp && npm run build)
+npm run build          # server + Mini App
 ```
 
 ---
@@ -206,7 +208,7 @@ npx prisma generate && npm run build && (cd miniapp && npm run build)
 | DM | `/start` | Registers the user, shows their balance and the menu: **Open Mini App**, **Balance & Withdraw**, **My Purchases / Sales**, plus **🛡 Admin** for admins |
 | DM | `/start unlock_<code>` | Starts checkout for an item. If the buyer already owns it, the bot sends the file again |
 | DM | `/start sell_<groupId>` | Opens the Sell screen with that group preselected |
-| DM | `/purchases`, `/sales` | Purchase and sales summary, with buttons to resend purchased files |
+| DM | `/purchases`, `/sales` | Purchase and sales summary; each purchase button opens it in the Mini App |
 | DM | `/id` | Shows your Telegram id (use it for `SUPER_ADMIN_TG_ID`) |
 | DM | `/admin` | Opens the admin section (admins only) |
 | Group | add the bot / `/setup` (admins) | Saves `GroupConfig` and posts (and pins) the **📸 Sell Photo / Video** launcher |

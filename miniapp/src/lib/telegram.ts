@@ -65,13 +65,14 @@ export type InitialRoute =
   | { name: "withdraw" }
   | { name: "admin" }
   | { name: "sell"; groupChatId?: string }
-  | { name: "checkout"; shortCode: string };
+  | { name: "checkout"; shortCode: string; report?: boolean };
 
 /** Decide the first screen from `startapp` (t.me links) or `?screen=` (web_app buttons). */
 export function initialRoute(): InitialRoute {
   const start = WebApp.initDataUnsafe?.start_param ?? "";
   if (start.startsWith("sell_")) return { name: "sell", groupChatId: start.slice(5) };
   if (start.startsWith("unlock_")) return { name: "checkout", shortCode: start.slice(7) };
+  if (start.startsWith("report_")) return { name: "checkout", shortCode: start.slice(7), report: true };
 
   const q = new URLSearchParams(window.location.search);
   const screen = q.get("screen");

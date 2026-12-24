@@ -9,14 +9,16 @@
   },
   "scripts": {
     "dev": "tsx watch src/index.ts",
-    "build": "tsc -p tsconfig.json",
+    "build": "npm run build:server && npm run miniapp:install && npm run miniapp:build",
+    "build:server": "prisma generate && tsc -p tsconfig.json",
     "start": "prisma migrate deploy && node dist/index.js",
     "start:nomigrate": "node dist/index.js",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",
     "miniapp:dev": "npm --prefix miniapp run dev",
-    "miniapp:build": "npm --prefix miniapp run build"
+    "miniapp:build": "npm --prefix miniapp run build",
+    "miniapp:install": "npm --prefix miniapp install --include=dev"
   },
   "dependencies": {
     "@prisma/client": "^6.19.3",
