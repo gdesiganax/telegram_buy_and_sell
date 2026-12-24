@@ -9,6 +9,7 @@ import { payWithdrawal, publicWithdrawal, refundOrder, rejectWithdrawal, resolve
 import { displayName, upsertUser } from "../services/users";
 import { requireTelegramAuth } from "./auth";
 import { signedMediaUrl } from "./adminMedia";
+import { mediaCounts } from "../services/listings";
 import { HttpError, rateLimit } from "./miniappApi";
 
 /** Only the owner (SUPER_ADMIN_TG_ID) and admins the owner promoted get past this. */
@@ -284,11 +285,18 @@ export function adminRouter(): Router {
     if (filter === "all") where.status = { not: "DELETED" };
     const listings = await prisma.mediaListing.findMany({ where, orderBy: { id: "desc" }, take: take(req.query.limit) });
     const codes = listings.map((l) => l.shortCode);
-    const [reports, names, groups] = await Promise.all([
+    const [reports, names, groups, allItems] = await Promise.all([
       prisma.report.findMany({ where: { shortCode: { in: codes }, status: "OPEN" }, orderBy: { id: "desc" } }),
       userMap(listings.map((l) => l.sellerTgId)),
       prisma.groupConfig.findMany({ where: { groupChatId: { in: listings.map((l) => l.groupChatId) } }, select: { groupChatId: true, title: true } }),
+      prisma.mediaItem.findMany({
+        where: { listingId: { in: listings.map((l) => l.id) } },
+        orderBy: { position: "asc" },
+        select: { listingId: true, mediaType: true, thumbFileId: true },
+      }),
     ]);
+    const itemsByListing = new Map<number, typeof allItems>();
+    for (const it of allItems) itemsByListing.set(it.listingId, [...(itemsByListing.get(it.listingId) ?? []), it]);
     const groupTitles = new Map(groups.map((g) => [g.groupChatId, g.title]));
     res.json({
       listings: listings.map((l) => {
@@ -312,6 +320,14 @@ export function adminRouter(): Router {
           reviewedAt: l.reviewedAt,
           thumbUrl: l.thumbFileId || l.mediaType === "PHOTO" ? signedMediaUrl(l.shortCode, "thumb") : null,
           mediaUrl: signedMediaUrl(l.shortCode, "full"),
+          photoCount: mediaCounts(l).photos,
+          videoCount: mediaCounts(l).videos,
+          // Every file of the post, for the viewer. Old single-file posts have no item rows: use the cover.
+          items: (itemsByListing.get(l.id) ?? [{ mediaType: l.mediaType, thumbFileId: l.thumbFileId }]).map((it, i) => ({
+            mediaType: it.mediaType,
+            thumbUrl: it.thumbFileId || it.mediaType === "PHOTO" ? signedMediaUrl(l.shortCode, "thumb", i) : null,
+            mediaUrl: signedMediaUrl(l.shortCode, "full", i),
+          })),
           createdAt: l.createdAt,
         };
       }),

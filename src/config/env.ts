@@ -31,6 +31,8 @@ const EnvSchema = z.object({
   MIN_PLATFORM_FEE_KOBO: z.coerce.number().int().min(0).default(10000),
   // Smallest balance a seller can withdraw (kobo). Default ₦500.
   MIN_WITHDRAWAL_KOBO: z.coerce.number().int().min(100).default(50000),
+  // Hours between "want to sell?" reminders in each group. 0 turns them off.
+  SELL_REMINDER_HOURS: z.coerce.number().min(0).max(168).default(2),
 });
 
 // On Render, fall back to the service's public URL if WEBHOOK_URL is not set explicitly.

@@ -102,6 +102,8 @@ export interface Me {
   groups: { groupChatId: string; title: string }[];
   fees: Fees;
   maxUploadBytes: number;
+  maxTotalUploadBytes: number;
+  maxFiles: number;
 }
 
 export interface Listing {
@@ -110,6 +112,9 @@ export interface Listing {
   description: string | null;
   priceKobo: number;
   mediaType: "PHOTO" | "VIDEO";
+  photoCount: number;
+  videoCount: number;
+  itemCount: number;
   status: "ACTIVE" | "PAUSED" | "DELETED" | "REMOVED";
   removedReason: string | null;
   salesCount: number;
@@ -144,6 +149,9 @@ export interface Item {
   title: string;
   description: string | null;
   mediaType: "PHOTO" | "VIDEO";
+  photoCount: number;
+  videoCount: number;
+  itemCount: number;
   status: string;
   priceKobo: number;
   fees: { priceKobo: number; feeKobo: number; totalKobo: number };

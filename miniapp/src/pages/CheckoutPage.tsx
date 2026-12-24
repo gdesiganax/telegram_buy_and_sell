@@ -3,7 +3,7 @@ import type { Navigate } from "../App";
 import { ChoiceSheet } from "../components/Sheet";
 import { Badge, Button, Card, CenterSpinner, ErrorNote, Page, Row } from "../components/ui";
 import { apiGet, apiSend, type Item, type Me, type Order } from "../lib/api";
-import { formatNaira } from "../lib/money";
+import { formatNaira, mediaIcon, mediaSummary } from "../lib/money";
 import { haptic, WebApp } from "../lib/telegram";
 
 interface ItemResponse {
@@ -131,12 +131,14 @@ export default function CheckoutPage({ navigate, shortCode, openReport = false }
     <Card>
       <div className="flex items-start gap-3">
         <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-bg2 text-2xl">
-          {item.mediaType === "PHOTO" ? "📷" : "🎬"}
+          {mediaIcon(item)}
         </span>
         <div className="min-w-0 flex-1">
           <p className="font-semibold">{item.title}</p>
           {item.description && <p className="mt-0.5 text-sm whitespace-pre-line text-hint">{item.description}</p>}
           <p className="mt-1 text-xs text-hint">
+            {mediaSummary(item)}
+            {item.itemCount > 1 ? " for one price · " : " · "}
             {item.seller ? `by ${item.seller} · ` : ""}
             {item.salesCount} sold
           </p>

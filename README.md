@@ -2,6 +2,8 @@
 
 People sell their own photos and videos inside Telegram groups. The group sees a blurred, locked preview with a **🔓 Unlock & Pay ₦X** button. Buyers pay with **Paystack Checkout** (card, bank transfer or USSD), and the money goes into **your Paystack account**. The bot sends the original to the buyer's private chat (`protect_content`).
 
+**Several files, one price.** A seller can post up to 10 photos and videos together. The group sees one blurred collage with one price and one **Unlock** button, and the buyer gets every file as a single album after paying once.
+
 **Sellers don't need a bank account to start.** Each sale adds to their **balance**. When they want their money, they tap **Withdraw**, and only then are they asked for their bank account (verified through Paystack). An admin approves the withdrawal, paid through a Paystack Transfer or by you paying them yourself.
 
 - **Backend:** Node.js and TypeScript, [grammY](https://grammy.dev), Express, Prisma (MySQL), sharp, multer (memory storage only)
@@ -113,6 +115,7 @@ The viewer loads files through `/api/admin-media/...` using signed links that ex
    3. Post any message in the channel and forward it to [@RawDataBot](https://t.me/RawDataBot) (or a similar bot) to read the chat id. It looks like `-1001234567890`.
    4. Set `MEDIA_STORAGE_CHANNEL_ID=-1001234567890`.
 5. **Connect a group:** add the bot to a group. It registers the group and posts a launcher message with a **📸 Sell Photo / Video** button. If the bot is an admin with *Pin Messages*, it pins that message. Admins can run `/setup` later to repost it.
+6. **Sell reminders:** every `SELL_REMINDER_HOURS` (default 2) the bot posts a short "want to sell?" message with a **📸 Sell Photo / Video** button in each group. It's sent silently, and the previous reminder is deleted first so the chat doesn't fill up. Set `SELL_REMINDER_HOURS=0` to turn reminders off.
 
 ---
 
@@ -231,7 +234,7 @@ All `/api/miniapp/*` and `/api/admin/*` routes require the `X-Telegram-Init-Data
 | GET | `/api/miniapp/wallet` | Balance (available, on hold, being withdrawn, withdrawn), bank on file, withdrawal history |
 | POST | `/api/miniapp/withdrawals` | Withdraw the whole available balance (`409` if no bank yet, below the minimum, or one already open) |
 | POST | `/api/miniapp/withdrawals/:id/cancel` | Cancel a withdrawal that hasn't been processed |
-| POST | `/api/miniapp/media` | multipart (`file`, `title`, `description`, `priceNaira`, `groupChatId`, `ownershipConfirmed=true`). No bank account needed |
+| POST | `/api/miniapp/media` | multipart: one or more `files` (up to 10; `file` also accepted), `title`, `description`, `priceNaira` (for the whole post), `groupChatId`, `ownershipConfirmed=true`. No bank account needed |
 | GET / PATCH | `/api/miniapp/listings[/:shortCode]` | The seller's listings / pause, resume, delete |
 | GET | `/api/miniapp/purchases` | The buyer's purchases, refunds and disputes |
 | GET | `/api/miniapp/items/:shortCode` | Item details and the caller's access state |
@@ -268,6 +271,6 @@ All `/api/miniapp/*` and `/api/admin/*` routes require the `X-Telegram-Init-Data
 
 - **Audit trail:** every important step is written to `AuditEvent` and shown in *Admin → Overview*, for example `ORDER_PAID`, `ORDER_DELIVERED`, `PAYOUT_INITIATED`, `PAYOUT_MANUAL`, `PAYOUT_TRANSFERRED`, `ORDER_REFUNDED`, `DISPUTE_OPENED`, `LISTING_REPORTED`, `LISTING_REMOVED`, `USER_BANNED`, `ADMIN_GRANTED`.
 - **Failed Paystack transfer:** the withdrawal is marked *Failed*, the money goes back to the seller's balance, and the seller and admins get a DM. The seller fixes their bank details and withdraws again. If Paystack refuses the transfer right away (for example, insufficient balance), the request stays *Waiting* so you can retry or pay manually.
-- **Upgrading:** migration `0004_upload_review` adds the silent review fields and a thumbnail id to listings. Existing uploads appear under *New*, and video uploads made before it have no thumbnail in the grid. Migration `0003_withdrawals` adds the `Withdrawal` table. Sales already made appear in sellers' balances. Migration `0002_checkout_admin` removed the Dedicated Virtual Account columns and added the admin, refund, dispute and report tables. `npm start` applies pending migrations automatically. Set `SUPER_ADMIN_TG_ID` before deploying.
-- **Limits:** uploads up to 18 MB. Photos over Telegram's 10 MB photo limit are re-encoded in memory. Prices range from ₦100 to ₦1,000,000.
+- **Upgrading:** migration `0006_multi_media` adds the `MediaItem` table (the files of each post) and copies every existing listing into it as a one-file post. Migration `0005_group_reminders` adds two columns to `GroupConfig` for the sell reminders. Migration `0004_upload_review` adds the silent review fields and a thumbnail id to listings. Existing uploads appear under *New*, and video uploads made before it have no thumbnail in the grid. Migration `0003_withdrawals` adds the `Withdrawal` table. Sales already made appear in sellers' balances. Migration `0002_checkout_admin` removed the Dedicated Virtual Account columns and added the admin, refund, dispute and report tables. `npm start` applies pending migrations automatically. Set `SUPER_ADMIN_TG_ID` before deploying.
+- **Limits:** up to 10 photos/videos per post, 18 MB each and 60 MB in total. All files are held in memory during the upload, so keep the total well below your instance's RAM (`MAX_TOTAL_UPLOAD_BYTES` in `src/server/miniappApi.ts`). Photos over Telegram's 10 MB photo limit are re-encoded in memory. Prices range from ₦100 to ₦1,000,000.
 - **Content protection:** delivered files use `protect_content`, which blocks forwarding and saving in Telegram clients. It cannot stop someone photographing their screen.

@@ -106,6 +106,9 @@ model GroupConfig {
   title             String?  @db.VarChar(255)
   addedByTgId       String   @db.VarChar(32)
   launcherMessageId Int?
+  // "Want to sell?" reminder posted every SELL_REMINDER_HOURS; the previous one is deleted first.
+  reminderMessageId Int?
+  lastReminderAt    DateTime?
   createdAt         DateTime @default(now())
 
   @@index([addedByTgId])
@@ -132,12 +135,31 @@ model MediaListing {
   reviewedByTgId        String?       @db.VarChar(32)
   removedReason         String?       @db.VarChar(500)
   removedByTgId         String?       @db.VarChar(32)
+  // A post can hold several photos/videos sold together for one price. fileId/mediaType/thumbFileId above are the
+  // first item (the cover); `items` has all of them in order.
+  photoCount            Int           @default(0)
+  videoCount            Int           @default(0)
+  items                 MediaItem[]
   createdAt             DateTime      @default(now())
 
   @@index([sellerTgId, createdAt])
   @@index([groupChatId])
   @@index([status, createdAt])
   @@index([reviewedAt, createdAt])
+}
+
+model MediaItem {
+  id               Int          @id @default(autoincrement())
+  listingId        Int
+  position         Int
+  mediaType        MediaType
+  fileId           String       @db.VarChar(255)
+  thumbFileId      String?      @db.VarChar(255)
+  storageMessageId Int?
+  sizeBytes        Int?
+  listing          MediaListing @relation(fields: [listingId], references: [id], onDelete: Cascade)
+
+  @@unique([listingId, position])
 }
 
 model MediaOrder {

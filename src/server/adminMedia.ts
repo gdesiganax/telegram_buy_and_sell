@@ -5,6 +5,7 @@ import { env } from "../config/env";
 import { bot } from "../bot/bot";
 import { log } from "../lib/logger";
 import { prisma } from "../lib/prisma";
+import { itemsOf } from "../services/listings";
 
 /**
  * Lets the admin section show uploaded photos/videos inside the Mini App.
@@ -19,16 +20,19 @@ export type MediaKind = "thumb" | "full";
 const TTL_SECONDS = 60 * 60;
 const secret = createHmac("sha256", "admin-media").update(env.BOT_TOKEN).digest();
 
-const sign = (code: string, kind: MediaKind, exp: number) => createHmac("sha256", secret).update(`${code}.${kind}.${exp}`).digest("hex").slice(0, 40);
+const sign = (code: string, kind: MediaKind, exp: number, index: number) =>
+  createHmac("sha256", secret).update(`${code}.${kind}.${exp}.${index}`).digest("hex").slice(0, 40);
 
-export function signedMediaUrl(code: string, kind: MediaKind): string {
+/** `index` is the file's position in the post (0 = cover). */
+export function signedMediaUrl(code: string, kind: MediaKind, index = 0): string {
   const exp = Math.floor(Date.now() / 1000) + TTL_SECONDS;
-  return `/api/admin-media/${code}/${kind}?exp=${exp}&sig=${sign(code, kind, exp)}`;
+  return `/api/admin-media/${code}/${kind}?i=${index}&exp=${exp}&sig=${sign(code, kind, exp, index)}`;
 }
 
-function validSignature(code: string, kind: MediaKind, exp: number, sig: string) {
+function validSignature(code: string, kind: MediaKind, exp: number, index: number, sig: string) {
   if (!Number.isFinite(exp) || exp < Date.now() / 1000) return false;
-  const expected = Buffer.from(sign(code, kind, exp));
+  if (!Number.isInteger(index) || index < 0 || index > 50) return false;
+  const expected = Buffer.from(sign(code, kind, exp, index));
   const given = Buffer.from(sig);
   return expected.length === given.length && timingSafeEqual(expected, given);
 }
@@ -60,12 +64,14 @@ const TYPES: Record<string, string> = {
 export async function adminMediaHandler(req: Request, res: Response) {
   const code = String(req.params.code);
   const kind = String(req.params.kind) as MediaKind;
-  if ((kind !== "thumb" && kind !== "full") || !validSignature(code, kind, Number(req.query.exp), String(req.query.sig ?? ""))) {
+  const index = Number(req.query.i ?? 0);
+  if ((kind !== "thumb" && kind !== "full") || !validSignature(code, kind, Number(req.query.exp), index, String(req.query.sig ?? ""))) {
     res.sendStatus(403);
     return;
   }
   const listing = await prisma.mediaListing.findUnique({ where: { shortCode: code } });
-  const fileId = !listing ? null : kind === "full" ? listing.fileId : (listing.thumbFileId ?? (listing.mediaType === "PHOTO" ? listing.fileId : null));
+  const item = listing ? (await itemsOf(listing))[index] : undefined;
+  const fileId = !item ? null : kind === "full" ? item.fileId : (item.thumbFileId ?? (item.mediaType === "PHOTO" ? item.fileId : null));
   if (!fileId) {
     res.sendStatus(404);
     return;
@@ -84,7 +90,7 @@ export async function adminMediaHandler(req: Request, res: Response) {
     }
     const ext = path.split(".").pop()?.toLowerCase() ?? "";
     res.status(upstream.status);
-    res.setHeader("Content-Type", TYPES[ext] ?? (listing!.mediaType === "VIDEO" && kind === "full" ? "video/mp4" : "image/jpeg"));
+    res.setHeader("Content-Type", TYPES[ext] ?? (item!.mediaType === "VIDEO" && kind === "full" ? "video/mp4" : "image/jpeg"));
     for (const h of ["content-length", "content-range", "accept-ranges"]) {
       const v = upstream.headers.get(h);
       if (v) res.setHeader(h, v);

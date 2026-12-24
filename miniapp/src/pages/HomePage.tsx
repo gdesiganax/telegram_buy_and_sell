@@ -3,7 +3,7 @@ import type { Navigate } from "../App";
 import { PromptSheet } from "../components/Sheet";
 import { Badge, Button, Card, CenterSpinner, ErrorNote, Page } from "../components/ui";
 import { apiGet, apiSend, type Listing, type Me, type Purchase, type Wallet } from "../lib/api";
-import { formatNaira } from "../lib/money";
+import { formatNaira, mediaIcon, mediaSummary } from "../lib/money";
 import { haptic, WebApp } from "../lib/telegram";
 
 type Tab = "listings" | "purchases";
@@ -150,7 +150,7 @@ function ListingsTab({ listings, onChanged }: { listings: Listing[]; onChanged: 
         <Card key={l.shortCode}>
           <div className="flex items-start gap-3">
             <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-bg2 text-xl">
-              {l.mediaType === "PHOTO" ? "📷" : "🎬"}
+              {mediaIcon(l)}
             </span>
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-2">
@@ -158,7 +158,9 @@ function ListingsTab({ listings, onChanged }: { listings: Listing[]; onChanged: 
                 {l.status === "PAUSED" && <Badge tone="warn">Paused</Badge>}
                 {l.status === "REMOVED" && <Badge tone="bad">Removed</Badge>}
               </div>
-              <p className="truncate text-sm text-hint">{l.groupTitle ?? "Group"}</p>
+              <p className="truncate text-sm text-hint">
+                {mediaSummary(l)} · {l.groupTitle ?? "Group"}
+              </p>
               <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm">
                 <span>
                   <span className="text-hint">Price </span>

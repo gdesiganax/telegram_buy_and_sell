@@ -1,6 +1,7 @@
 import { Prisma, type MediaListing, type MediaOrder, type User } from "@prisma/client";
-import { InlineKeyboard } from "grammy";
+import { InlineKeyboard, InputMediaBuilder } from "grammy";
 import { env } from "../config/env";
+import { MAX_FILES_PER_POST, itemsOf, mediaCounts, mediaSummary } from "./listings";
 import { bot } from "../bot/bot";
 import { miniAppUrl } from "../bot/links";
 import { audit } from "../lib/audit";
@@ -140,14 +141,38 @@ export function paymentInstructions(listing: MediaListing, order: MediaOrder) {
 // ---------------------------------------------------------------------------
 
 export function deliveryCaption(listing: MediaListing): string {
-  return `✅ <b>${escapeHtml(listing.title)}</b>\nUnlocked via @${escapeHtml(bot.botInfo.username ?? "")}. Forwarding and saving are disabled for this file.`;
+  const { photos, videos } = mediaCounts(listing);
+  const many = photos + videos > 1;
+  return (
+    `✅ <b>${escapeHtml(listing.title)}</b>${many ? ` · ${mediaSummary(listing)}` : ""}\n` +
+    `Unlocked via @${escapeHtml(bot.botInfo.username ?? "")}. Forwarding and saving are disabled for ${many ? "these files" : "this file"}.`
+  );
 }
 
-/** Send the original file to a user. Throws if Telegram refuses (e.g. user blocked the bot). */
+/** Send the original file(s) to a user: one message, or one album for a bundle. Throws if Telegram refuses. */
 export async function sendMediaTo(chatId: string, listing: MediaListing, caption = deliveryCaption(listing)) {
-  const opts = { protect_content: true, caption, parse_mode: "HTML" as const };
-  if (listing.mediaType === "PHOTO") await bot.api.sendPhoto(chatId, listing.fileId, opts);
-  else await bot.api.sendVideo(chatId, listing.fileId, { ...opts, supports_streaming: true });
+  const items = await itemsOf(listing);
+  if (items.length === 1) {
+    const it = items[0]!;
+    const opts = { protect_content: true, caption, parse_mode: "HTML" as const };
+    if (it.mediaType === "PHOTO") await bot.api.sendPhoto(chatId, it.fileId, opts);
+    else await bot.api.sendVideo(chatId, it.fileId, { ...opts, supports_streaming: true });
+    return;
+  }
+  // Albums hold up to 10 items (a post never has more); caption goes on the first one.
+  for (let start = 0; start < items.length; start += MAX_FILES_PER_POST) {
+    const media = items.slice(start, start + MAX_FILES_PER_POST).map((it, i) => {
+      const opts = start === 0 && i === 0 ? { caption, parse_mode: "HTML" as const } : {};
+      return it.mediaType === "PHOTO" ? InputMediaBuilder.photo(it.fileId, opts) : InputMediaBuilder.video(it.fileId, { ...opts, supports_streaming: true });
+    });
+    if (media.length === 1) {
+      const it = items[start]!;
+      if (it.mediaType === "PHOTO") await bot.api.sendPhoto(chatId, it.fileId, { protect_content: true });
+      else await bot.api.sendVideo(chatId, it.fileId, { protect_content: true, supports_streaming: true });
+    } else {
+      await bot.api.sendMediaGroup(chatId, media, { protect_content: true });
+    }
+  }
 }
 
 const inFlight = new Set<string>();

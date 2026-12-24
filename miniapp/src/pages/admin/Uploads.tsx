@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { PromptSheet } from "../../components/Sheet";
 import { Badge, Button, CenterSpinner, ErrorNote } from "../../components/ui";
 import { apiSend } from "../../lib/api";
-import { formatNaira } from "../../lib/money";
+import { formatNaira, mediaSummary } from "../../lib/money";
 import { haptic, WebApp } from "../../lib/telegram";
 import { act, confirm, Empty, fmtDate, SearchBox, Segmented, useLoad, Who, type UserBrief } from "./shared";
 import { BanSheet } from "./Users";
@@ -27,6 +27,10 @@ export interface AdminListing {
   reviewedAt: string | null;
   thumbUrl: string | null;
   mediaUrl: string;
+  photoCount: number;
+  videoCount: number;
+  /** Every file in the post, in order (first = cover). */
+  items: { mediaType: "PHOTO" | "VIDEO"; thumbUrl: string | null; mediaUrl: string }[];
   createdAt: string;
 }
 
@@ -122,7 +126,11 @@ export default function Uploads() {
                 ) : (
                   <span className="flex h-full w-full items-center justify-center text-3xl">🎬</span>
                 )}
-                {l.mediaType === "VIDEO" && <span className="absolute right-1 bottom-1 rounded bg-black/60 px-1 text-[10px] text-white">▶ video</span>}
+                {l.items.length > 1 ? (
+                  <span className="absolute right-1 bottom-1 rounded bg-black/60 px-1 text-[10px] text-white">🗂 {l.items.length}</span>
+                ) : (
+                  l.mediaType === "VIDEO" && <span className="absolute right-1 bottom-1 rounded bg-black/60 px-1 text-[10px] text-white">▶ video</span>
+                )}
                 {l.openReports > 0 && <span className="absolute top-1 left-1 rounded bg-red-600 px-1 text-[10px] font-bold text-white">🚩 {l.openReports}</span>}
                 {l.status === "REMOVED" && <span className="absolute inset-0 flex items-center justify-center bg-black/60 text-xs font-semibold text-white">Removed</span>}
                 {filter !== "new" && !l.reviewed && l.status !== "REMOVED" && <span className="absolute top-1 right-1 h-2.5 w-2.5 rounded-full bg-sky-500 ring-2 ring-white" />}
@@ -219,6 +227,19 @@ function Viewer({
   onDismissReports: () => void;
 }) {
   const [failed, setFailed] = useState(false);
+  const [fileIndex, setFileIndex] = useState(0);
+  // New post opened: start at its first file.
+  useEffect(() => {
+    setFileIndex(0);
+    setFailed(false);
+  }, [l.shortCode]);
+  const files = l.items.length ? l.items : [{ mediaType: l.mediaType, thumbUrl: l.thumbUrl, mediaUrl: l.mediaUrl }];
+  const file = files[Math.min(fileIndex, files.length - 1)]!;
+  const goFile = (i: number) => {
+    setFileIndex(i);
+    setFailed(false);
+    haptic.select();
+  };
   const removed = l.status === "REMOVED";
 
   return (
@@ -246,23 +267,72 @@ function Viewer({
               Send it to my Telegram chat
             </button>
           </div>
-        ) : l.mediaType === "PHOTO" ? (
-          <img src={l.mediaUrl} alt={l.title} className="max-h-full max-w-full object-contain" onError={() => setFailed(true)} />
+        ) : file.mediaType === "PHOTO" ? (
+          <img key={file.mediaUrl} src={file.mediaUrl} alt={l.title} className="max-h-full max-w-full object-contain" onError={() => setFailed(true)} />
         ) : (
-          <video src={l.mediaUrl} poster={l.thumbUrl ?? undefined} controls playsInline className="max-h-full max-w-full" onError={() => setFailed(true)} />
+          <video
+            key={file.mediaUrl}
+            src={file.mediaUrl}
+            poster={file.thumbUrl ?? undefined}
+            controls
+            playsInline
+            className="max-h-full max-w-full"
+            onError={() => setFailed(true)}
+          />
         )}
       </div>
+
+      {files.length > 1 && (
+        <div className="flex items-center gap-2 px-3 py-2">
+          <button
+            disabled={fileIndex === 0}
+            onClick={() => goFile(fileIndex - 1)}
+            className="rounded-full bg-white/15 px-3 py-1 text-sm disabled:opacity-30"
+          >
+            ‹
+          </button>
+          <div className="flex min-w-0 flex-1 gap-1.5 overflow-x-auto">
+            {files.map((f, i) => (
+              <button
+                key={f.mediaUrl}
+                onClick={() => goFile(i)}
+                className={`relative h-12 w-12 shrink-0 overflow-hidden rounded-lg ${i === fileIndex ? "ring-2 ring-white" : "opacity-60"}`}
+              >
+                {f.thumbUrl ? (
+                  <img src={f.thumbUrl} alt="" className="h-full w-full object-cover" />
+                ) : (
+                  <span className="flex h-full w-full items-center justify-center bg-white/10">🎬</span>
+                )}
+                {f.mediaType === "VIDEO" && f.thumbUrl && <span className="absolute right-0.5 bottom-0.5 text-[9px]">▶</span>}
+              </button>
+            ))}
+          </div>
+          <span className="shrink-0 text-xs text-white/70">
+            {fileIndex + 1}/{files.length}
+          </span>
+          <button
+            disabled={fileIndex === files.length - 1}
+            onClick={() => goFile(fileIndex + 1)}
+            className="rounded-full bg-white/15 px-3 py-1 text-sm disabled:opacity-30"
+          >
+            ›
+          </button>
+        </div>
+      )}
 
       <div className="max-h-[48%] overflow-y-auto rounded-t-3xl bg-section px-4 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))] text-fg">
         <div className="flex items-start justify-between gap-2">
           <p className="font-semibold">{l.title}</p>
-          <span className="shrink-0 font-semibold">{formatNaira(l.priceKobo)}</span>
+          <span className="shrink-0 font-semibold">
+            {formatNaira(l.priceKobo)}
+            {files.length > 1 && <span className="font-normal text-hint"> for all</span>}
+          </span>
         </div>
         {l.description && <p className="mt-0.5 text-sm text-hint">{l.description}</p>}
         <div className="mt-2 flex flex-col gap-0.5 text-sm">
           <Who label="Seller" user={l.seller} />
           <p className="text-xs text-hint">
-            {l.groupTitle} · posted {fmtDate(l.createdAt)} · {l.salesCount} sold · <span className="font-mono">{l.shortCode}</span>
+            {mediaSummary(l)} · {l.groupTitle} · posted {fmtDate(l.createdAt)} · {l.salesCount} sold · <span className="font-mono">{l.shortCode}</span>
           </p>
         </div>
         <div className="mt-2 flex flex-wrap gap-1.5">

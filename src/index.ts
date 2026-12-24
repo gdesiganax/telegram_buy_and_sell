@@ -4,6 +4,7 @@ import { registerHandlers } from "./bot/handlers";
 import { log } from "./lib/logger";
 import { prisma } from "./lib/prisma";
 import { TELEGRAM_WEBHOOK_PATH, TELEGRAM_WEBHOOK_SECRET, createApp } from "./server/app";
+import { startGroupReminders } from "./services/groupReminders";
 import { startBackgroundJobs } from "./services/orders";
 
 const ALLOWED_UPDATES = ["message", "callback_query", "my_chat_member"] as const;
@@ -58,10 +59,12 @@ async function main() {
   }
 
   const sweeper = startBackgroundJobs();
+  const reminders = startGroupReminders();
 
   const shutdown = async (signal: string) => {
     log.info(`received ${signal}, shutting down`);
     clearInterval(sweeper);
+    if (reminders) clearInterval(reminders);
     if (!env.isProduction) await bot.stop().catch(() => undefined);
     server.close();
     await prisma.$disconnect().catch(() => undefined);

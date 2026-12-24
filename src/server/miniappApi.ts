@@ -8,7 +8,7 @@ import { SHORT_CODE_RE } from "../lib/ids";
 import { log } from "../lib/logger";
 import { MAX_PRICE_KOBO, MIN_PRICE_KOBO, computeFees } from "../lib/money";
 import { prisma } from "../lib/prisma";
-import { createListing, isGroupMember } from "../services/listings";
+import { MAX_FILES_PER_POST, createListing, isGroupMember, mediaCounts } from "../services/listings";
 import { ModerationError, REPORT_REASONS, isAdminUser, isBanned, isSuperAdmin, reportListing } from "../services/moderation";
 import { OWNED_STATUSES, confirmPaymentByReference, findOwnedOrder, sendMediaTo, startPurchase } from "../services/orders";
 import { cancelWithdrawal, getWallet, openDispute, publicWithdrawal, requestWithdrawal } from "../services/payouts";
@@ -16,16 +16,35 @@ import * as paystack from "../services/paystack";
 import { displayName, upsertUser } from "../services/users";
 import { requireTelegramAuth } from "./auth";
 
+/** Per file. */
 export const MAX_UPLOAD_BYTES = 18 * 1024 * 1024;
+/** Whole upload (all files of one post). Everything is held in memory, so keep this well under the instance's RAM. */
+export const MAX_TOTAL_UPLOAD_BYTES = 60 * 1024 * 1024;
 
 const upload = multer({
   storage: multer.memoryStorage(), // never touch the (ephemeral) disk
-  limits: { fileSize: MAX_UPLOAD_BYTES, files: 1, fields: 10 },
+  limits: { fileSize: MAX_UPLOAD_BYTES, files: MAX_FILES_PER_POST, fields: 10 },
   fileFilter: (_req, file, cb) => {
     if (file.mimetype.startsWith("image/") || file.mimetype.startsWith("video/")) cb(null, true);
     else cb(new HttpError(415, "Only image and video files are accepted."));
   },
 });
+
+/** Reject oversized uploads before multer buffers them in memory. */
+function checkUploadSize(req: Request, _res: Response, next: NextFunction) {
+  const length = Number(req.header("content-length"));
+  if (!Number.isFinite(length) || length <= 0) return next(new HttpError(411, "Upload size missing. Please try again."));
+  // Small allowance for the form fields and multipart boundaries.
+  if (length > MAX_TOTAL_UPLOAD_BYTES + 256 * 1024) {
+    return next(new HttpError(413, `All files together must be under ${MAX_TOTAL_UPLOAD_BYTES / 1024 / 1024} MB.`));
+  }
+  next();
+}
+
+const countsOf = (l: { photoCount: number; videoCount: number; mediaType: "PHOTO" | "VIDEO" }) => {
+  const { photos, videos } = mediaCounts(l);
+  return { photoCount: photos, videoCount: videos, itemCount: photos + videos };
+};
 
 export class HttpError extends Error {
   constructor(
@@ -145,6 +164,8 @@ export function miniappRouter(): Router {
         maxPriceKobo: MAX_PRICE_KOBO,
       },
       maxUploadBytes: MAX_UPLOAD_BYTES,
+      maxTotalUploadBytes: MAX_TOTAL_UPLOAD_BYTES,
+      maxFiles: MAX_FILES_PER_POST,
       reportReasons: REPORT_REASONS,
     });
   });
@@ -236,8 +257,14 @@ export function miniappRouter(): Router {
   });
 
   // --------------------------------------------------------------- selling
-  r.post("/media", rateLimit("media", 10, 10 * 60_000), upload.single("file"), async (req, res) => {
-    if (!req.file) throw new HttpError(400, "Attach a photo or video.");
+  r.post("/media", rateLimit("media", 10, 10 * 60_000), checkUploadSize, upload.any(), async (req, res) => {
+    // "files" (several) or "file" (one, older clients).
+    const files = ((req.files as Express.Multer.File[] | undefined) ?? []).filter((f) => f.fieldname === "files" || f.fieldname === "file");
+    if (files.length === 0) throw new HttpError(400, "Attach at least one photo or video.");
+    if (files.length > MAX_FILES_PER_POST) throw new HttpError(400, `You can post up to ${MAX_FILES_PER_POST} files at once.`);
+    if (files.reduce((n, f) => n + f.size, 0) > MAX_TOTAL_UPLOAD_BYTES) {
+      throw new HttpError(413, `All files together must be under ${MAX_TOTAL_UPLOAD_BYTES / 1024 / 1024} MB.`);
+    }
     const Body = z.object({
       title: z.string().trim().min(2, "Title is too short").max(120),
       description: z
@@ -248,7 +275,7 @@ export function miniappRouter(): Router {
         .transform((v) => (v ? v : null)),
       priceNaira: z.coerce.number().positive("Enter a price"),
       groupChatId: z.string().regex(/^-\d+$/, "Choose a group"),
-      ownershipConfirmed: z.literal("true", { errorMap: () => ({ message: "Confirm that this photo or video is your own." }) }),
+      ownershipConfirmed: z.literal("true", { errorMap: () => ({ message: "Confirm that these photos or videos are your own." }) }),
     });
     const body = Body.parse(req.body);
     const priceKobo = Math.round(body.priceNaira * 100);
@@ -269,12 +296,13 @@ export function miniappRouter(): Router {
       title: body.title,
       description: body.description,
       priceKobo,
-      file: { buffer: req.file.buffer, originalname: req.file.originalname || "upload", mimetype: req.file.mimetype },
+      files: files.map((f) => ({ buffer: f.buffer, originalname: f.originalname || "upload", mimetype: f.mimetype })),
     });
 
     res.status(201).json({
       shortCode: listing.shortCode,
       mediaType: listing.mediaType,
+      ...countsOf(listing),
       priceKobo: listing.priceKobo,
       fees: computeFees(listing.priceKobo),
     });
@@ -312,6 +340,7 @@ export function miniappRouter(): Router {
         description: l.description,
         priceKobo: l.priceKobo,
         mediaType: l.mediaType,
+        ...countsOf(l),
         status: l.status,
         removedReason: l.status === "REMOVED" ? l.removedReason : null,
         salesCount: l.salesCount,
@@ -383,6 +412,7 @@ export function miniappRouter(): Router {
         title: listing.title,
         description: listing.description,
         mediaType: listing.mediaType,
+        ...countsOf(listing),
         status: listing.status,
         priceKobo: listing.priceKobo,
         fees: computeFees(listing.priceKobo),
@@ -472,7 +502,13 @@ export function apiErrorHandler(err: unknown, _req: Request, res: Response, _nex
   }
   if (err instanceof multer.MulterError) {
     const status = err.code === "LIMIT_FILE_SIZE" ? 413 : 400;
-    res.status(status).json({ error: err.code === "LIMIT_FILE_SIZE" ? "File is larger than 18 MB." : err.message });
+    const message =
+      err.code === "LIMIT_FILE_SIZE"
+        ? `Each file must be under ${MAX_UPLOAD_BYTES / 1024 / 1024} MB.`
+        : err.code === "LIMIT_FILE_COUNT"
+          ? `You can post up to ${MAX_FILES_PER_POST} files at once.`
+          : err.message;
+    res.status(status).json({ error: message });
     return;
   }
   if (err instanceof HttpError || err instanceof ModerationError) {

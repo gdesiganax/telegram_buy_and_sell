@@ -27,3 +27,20 @@ export function formatBytes(n: number): string {
   if (n < 1024 * 1024) return `${Math.max(1, Math.round(n / 1024))} KB`;
   return `${(n / (1024 * 1024)).toFixed(1)} MB`;
 }
+
+/** What a post contains, e.g. "3 photos · 1 video". Single files: "Photo" / "Video". */
+export function mediaSummary(x: { photoCount?: number; videoCount?: number; mediaType: "PHOTO" | "VIDEO" | null }): string {
+  const photos = x.photoCount ?? 0;
+  const videos = x.videoCount ?? 0;
+  if (photos + videos <= 1) return (photos ? "PHOTO" : videos ? "VIDEO" : x.mediaType) === "VIDEO" ? "Video" : "Photo";
+  const parts: string[] = [];
+  if (photos) parts.push(`${photos} photo${photos === 1 ? "" : "s"}`);
+  if (videos) parts.push(`${videos} video${videos === 1 ? "" : "s"}`);
+  return parts.join(" · ");
+}
+
+/** Icon for a post: 🗂 for a bundle, else 📷 / 🎬. */
+export function mediaIcon(x: { photoCount?: number; videoCount?: number; mediaType: "PHOTO" | "VIDEO" | null }): string {
+  if ((x.photoCount ?? 0) + (x.videoCount ?? 0) > 1) return "🗂";
+  return x.mediaType === "VIDEO" ? "🎬" : "📷";
+}

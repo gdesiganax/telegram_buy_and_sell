@@ -11,6 +11,7 @@ import { escapeHtml, truncate } from "../lib/text";
 import { isGroupAdmin } from "../services/listings";
 import { isAdminUser, isBanned, reportListing } from "../services/moderation";
 import { paymentInstructions, sendMediaTo, startPurchase } from "../services/orders";
+import { SELL_PITCH } from "../services/groupReminders";
 import { getWallet } from "../services/payouts";
 import { upsertUser } from "../services/users";
 
@@ -92,8 +93,7 @@ async function postLauncher(groupChatId: string, title: string | undefined) {
   const msg = await bot.api.sendMessage(
     groupChatId,
     `📸 <b>Sell photos & videos${title ? ` in ${escapeHtml(title)}` : ""}</b>\n\n` +
-      `Post a locked photo or video with a price. Members see a blurred preview and unlock it with Paystack (card, transfer or USSD). ` +
-      `You get paid straight to your bank account.\n\nTap below to start.`,
+      `${SELL_PITCH}\n\nTap below to start.`,
     { parse_mode: "HTML", reply_markup: kb },
   );
   try {
@@ -112,8 +112,8 @@ async function registerGroup(groupChatId: string, title: string | undefined, add
   const launcherMessageId = await postLauncher(groupChatId, title);
   await prisma.groupConfig.upsert({
     where: { groupChatId },
-    create: { groupChatId, title: title ?? null, addedByTgId, launcherMessageId },
-    update: { title: title ?? null, launcherMessageId },
+    create: { groupChatId, title: title ?? null, addedByTgId, launcherMessageId, lastReminderAt: new Date() },
+    update: { title: title ?? null, launcherMessageId, lastReminderAt: new Date() },
   });
   await audit("GROUP_REGISTERED", { actorTgId: addedByTgId, entityId: groupChatId, metadata: { title } });
 }

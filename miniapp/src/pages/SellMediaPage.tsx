@@ -5,12 +5,17 @@ import { apiGet, apiUpload, type Me } from "../lib/api";
 import { breakdown, formatBytes, formatNaira, nairaToKobo } from "../lib/money";
 import { haptic, WebApp } from "../lib/telegram";
 
+interface Picked {
+  file: File;
+  url: string;
+  id: string;
+}
+
 export default function SellMediaPage({ navigate, groupChatId }: { navigate: Navigate; groupChatId?: string }) {
   const [me, setMe] = useState<Me | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
 
-  const [file, setFile] = useState<File | null>(null);
-  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [picked, setPicked] = useState<Picked[]>([]);
   const [fileError, setFileError] = useState<string | null>(null);
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
@@ -37,10 +42,10 @@ export default function SellMediaPage({ navigate, groupChatId }: { navigate: Nav
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [groupChatId]);
 
-  // Release object URLs.
-  useEffect(() => () => {
-    if (previewUrl) URL.revokeObjectURL(previewUrl);
-  }, [previewUrl]);
+  // Release object URLs when the page closes.
+  const pickedRef = useRef(picked);
+  pickedRef.current = picked;
+  useEffect(() => () => pickedRef.current.forEach((p) => URL.revokeObjectURL(p.url)), []);
 
   const priceKobo = nairaToKobo(price);
   const fees = me && priceKobo ? breakdown(priceKobo, me.fees) : null;
@@ -56,30 +61,58 @@ export default function SellMediaPage({ navigate, groupChatId }: { navigate: Nav
   if (loadError) return <Page title="Sell"><ErrorNote message={loadError} onRetry={load} /></Page>;
   if (!me) return <CenterSpinner />;
 
-  const pickFile = (f: File | undefined) => {
+  const totalBytes = picked.reduce((n, p) => n + p.file.size, 0);
+  const count = picked.length;
+  const many = count > 1;
+
+  const addFiles = (list: FileList | null) => {
     setFileError(null);
-    if (!f) return;
-    if (!f.type.startsWith("image/") && !f.type.startsWith("video/")) {
-      setFileError("Choose a photo or video file.");
-      haptic.error();
-      return;
+    if (!list || list.length === 0) return;
+    const problems: string[] = [];
+    const next = [...picked];
+    let bytes = totalBytes;
+    for (const f of Array.from(list)) {
+      if (!f.type.startsWith("image/") && !f.type.startsWith("video/")) {
+        problems.push(`${f.name}: not a photo or video.`);
+        continue;
+      }
+      if (f.size > me.maxUploadBytes) {
+        problems.push(`${f.name} is ${formatBytes(f.size)}. Each file must be under ${formatBytes(me.maxUploadBytes)}.`);
+        continue;
+      }
+      if (next.length >= me.maxFiles) {
+        problems.push(`You can add up to ${me.maxFiles} files to one post.`);
+        break;
+      }
+      if (bytes + f.size > me.maxTotalUploadBytes) {
+        problems.push(`All files together must be under ${formatBytes(me.maxTotalUploadBytes)}.`);
+        break;
+      }
+      bytes += f.size;
+      next.push({ file: f, url: URL.createObjectURL(f), id: `${f.name}-${f.size}-${f.lastModified}-${Math.random()}` });
     }
-    if (f.size > me.maxUploadBytes) {
-      setFileError(`That file is ${formatBytes(f.size)}. The limit is ${formatBytes(me.maxUploadBytes)}.`);
+    setPicked(next);
+    if (problems.length) {
+      setFileError(problems.join(" "));
       haptic.error();
-      return;
-    }
-    if (previewUrl) URL.revokeObjectURL(previewUrl);
-    setFile(f);
-    setPreviewUrl(URL.createObjectURL(f));
-    haptic.select();
+    } else haptic.select();
+  };
+
+  const removeFile = (id: string) => {
+    setPicked((list) => {
+      const gone = list.find((p) => p.id === id);
+      if (gone) URL.revokeObjectURL(gone.url);
+      return list.filter((p) => p.id !== id);
+    });
+    setFileError(null);
+    haptic.tap();
   };
 
   const uploading = progress !== null;
-  const canSubmit = Boolean(file && title.trim().length >= 2 && priceKobo && !priceError && group && owns && !uploading);
+  const canSubmit = Boolean(count > 0 && title.trim().length >= 2 && priceKobo && !priceError && group && owns && !uploading);
 
   const submit = async () => {
-    if (!file || !priceKobo) return;
+    if (count === 0 || !priceKobo) return;
     setSubmitError(null);
     setProgress(0);
     const form = new FormData();
@@ -88,11 +121,13 @@ export default function SellMediaPage({ navigate, groupChatId }: { navigate: Nav
     form.append("priceNaira", (priceKobo / 100).toFixed(2));
     form.append("groupChatId", group);
     form.append("ownershipConfirmed", owns ? "true" : "false");
-    form.append("file", file, file.name);
+    for (const p of picked) form.append("files", p.file, p.file.name);
     try {
       await apiUpload("/media", form, (f) => setProgress(f));
       haptic.success();
-      WebApp.showAlert("Posted! Your locked item is live in the group.", () => navigate({ name: "home" }));
+      WebApp.showAlert(many ? `Posted! All ${count} files are live in the group as one locked post.` : "Posted! Your locked item is live in the group.", () =>
+        navigate({ name: "home" }),
+      );
     } catch (e) {
       haptic.error();
       setSubmitError((e as Error).message);
@@ -101,39 +136,68 @@ export default function SellMediaPage({ navigate, groupChatId }: { navigate: Nav
     }
   };
 
-  const isVideo = file?.type.startsWith("video/");
 
   return (
-    <Page title="Sell Photo / Video" subtitle="Members see a blurred preview and pay to unlock the original.">
+    <Page title="Sell Photos / Videos" subtitle="Members see a blurred preview and pay once to unlock everything in the post.">
       <Card className="!p-0 overflow-hidden">
         <input
           ref={inputRef}
           type="file"
           accept="image/*,video/*"
+          multiple
           className="hidden"
-          onChange={(e) => pickFile(e.target.files?.[0])}
+          onChange={(e) => {
+            addFiles(e.target.files);
+            e.target.value = ""; // allow picking the same file again after removing it
+          }}
         />
-        {previewUrl ? (
-          <div className="relative bg-black">
-            {isVideo ? (
-              <video src={previewUrl} className="max-h-80 w-full object-contain" controls playsInline muted />
-            ) : (
-              <img src={previewUrl} alt="Preview" className="max-h-80 w-full object-contain" />
-            )}
-            <div className="flex items-center justify-between bg-section px-4 py-2.5 text-sm">
-              <span className="truncate text-hint">
-                {file?.name} · {file && formatBytes(file.size)}
-              </span>
-              <Button variant="ghost" className="!px-2 !py-1 text-sm" disabled={uploading} onClick={() => inputRef.current?.click()}>
-                Change
-              </Button>
+        {count > 0 ? (
+          <div className="p-3">
+            <div className="grid grid-cols-3 gap-2">
+              {picked.map((p, i) => (
+                <div key={p.id} className="relative aspect-square overflow-hidden rounded-xl bg-black">
+                  {p.file.type.startsWith("video/") ? (
+                    <video src={p.url} className="h-full w-full object-cover" muted playsInline preload="metadata" />
+                  ) : (
+                    <img src={p.url} alt="" className="h-full w-full object-cover" />
+                  )}
+                  {p.file.type.startsWith("video/") && (
+                    <span className="absolute bottom-1 left-1 rounded bg-black/60 px-1 text-[10px] text-white">▶ video</span>
+                  )}
+                  {i === 0 && many && <span className="absolute top-1 left-1 rounded bg-black/60 px-1 text-[10px] text-white">cover</span>}
+                  {!uploading && (
+                    <button
+                      aria-label="Remove"
+                      onClick={() => removeFile(p.id)}
+                      className="absolute top-1 right-1 flex h-6 w-6 items-center justify-center rounded-full bg-black/65 text-sm text-white"
+                    >
+                      ×
+                    </button>
+                  )}
+                </div>
+              ))}
+              {count < me.maxFiles && !uploading && (
+                <button
+                  onClick={() => inputRef.current?.click()}
+                  className="flex aspect-square flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed border-hint/40 text-hint"
+                >
+                  <span className="text-2xl">＋</span>
+                  <span className="text-xs">Add more</span>
+                </button>
+              )}
             </div>
+            <p className="mt-2.5 px-1 text-sm text-hint">
+              {count} file{many ? "s" : ""} · {formatBytes(totalBytes)} of {formatBytes(me.maxTotalUploadBytes)}
+              {many && " · sold together for one price"}
+            </p>
           </div>
         ) : (
           <button onClick={() => inputRef.current?.click()} className="flex w-full flex-col items-center gap-2 px-4 py-10 text-center">
             <span className="text-4xl">📤</span>
-            <span className="font-semibold">Choose photo or video</span>
-            <span className="text-sm text-hint">Up to {formatBytes(me.maxUploadBytes)}</span>
+            <span className="font-semibold">Choose photos or videos</span>
+            <span className="text-sm text-hint">
+              Up to {me.maxFiles} at once, sold together for one price · {formatBytes(me.maxUploadBytes)} each
+            </span>
           </button>
         )}
       </Card>
@@ -152,7 +216,7 @@ export default function SellMediaPage({ navigate, groupChatId }: { navigate: Nav
             onChange={(e) => setDescription(e.target.value)}
           />
         </Field>
-        <Field label="Price (₦)" hint={priceError ? <span className="text-danger">{priceError}</span> : undefined}>
+        <Field label={many ? `Price for all ${count} files (₦)` : "Price (₦)"} hint={priceError ? <span className="text-danger">{priceError}</span> : undefined}>
           <div className="relative">
             <span className="pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2 text-hint">₦</span>
             <input className={`${inputClass} pl-8`} inputMode="decimal" placeholder="1,000" value={price} onChange={(e) => setPrice(e.target.value)} />
@@ -194,7 +258,7 @@ export default function SellMediaPage({ navigate, groupChatId }: { navigate: Nav
             }}
           />
           <span className="text-sm">
-            <span className="font-semibold">This photo or video is my own.</span>{" "}
+            <span className="font-semibold">{many ? "These photos and videos are my own." : "This photo or video is my own."}</span>{" "}
             <span className="text-hint">
               I created it and have the right to sell it. Stolen, copied or illegal content is removed and the seller is banned.
             </span>

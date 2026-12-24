@@ -42,3 +42,5 @@ services:
         value: "10000"
       - key: MIN_WITHDRAWAL_KOBO
         value: "50000"
+      - key: SELL_REMINDER_HOURS
+        value: "2"
