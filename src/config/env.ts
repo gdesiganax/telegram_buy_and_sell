@@ -36,6 +36,8 @@ const EnvSchema = z.object({
   MIN_WITHDRAWAL_KOBO: z.coerce.number().int().min(100).default(50000),
   // Hours between "want to sell?" reminders in each group. 0 turns them off.
   SELL_REMINDER_HOURS: z.coerce.number().min(0).max(168).default(2),
+  // Minutes between automatic reposts of each live post in its group. 0 turns auto-repost off.
+  REPOST_INTERVAL_MINUTES: z.coerce.number().int().min(0).max(10080).default(60),
 });
 
 // On Render, fall back to the service's public URL if WEBHOOK_URL is not set explicitly.

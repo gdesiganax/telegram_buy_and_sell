@@ -441,6 +441,8 @@ export async function createListing(input: CreateListingInput) {
       thumbFileId: cover.thumbFileId,
       storageMessageId: cover.storageMessageId,
       groupMessageId: groupMsg.message_id,
+      previewFileId: groupMsg.photo[groupMsg.photo.length - 1]?.file_id ?? null,
+      lastRepostedAt: new Date(),
       ownershipConfirmedAt: new Date(),
       photoCount,
       videoCount,

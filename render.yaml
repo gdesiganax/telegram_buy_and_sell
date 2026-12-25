@@ -44,3 +44,5 @@ services:
         value: "50000"
       - key: SELL_REMINDER_HOURS
         value: "2"
+      - key: REPOST_INTERVAL_MINUTES
+        value: "60"

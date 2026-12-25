@@ -9,6 +9,7 @@ import { checkStorageChannel } from "./services/listings";
 import { notifyAdmins } from "./services/moderation";
 import { checkSecretKey } from "./services/paystack";
 import { escapeHtml } from "./lib/text";
+import { startAutoRepost } from "./services/autoRepost";
 import { startGroupReminders } from "./services/groupReminders";
 import { startBackgroundJobs } from "./services/orders";
 
@@ -74,6 +75,7 @@ async function main() {
 
   const sweeper = startBackgroundJobs();
   const reminders = startGroupReminders();
+  const reposts = startAutoRepost();
 
   void checkStorageChannel();
   void checkPaystack();
@@ -87,6 +89,7 @@ async function main() {
     log.info(`received ${signal}, shutting down`);
     clearInterval(sweeper);
     if (reminders) clearInterval(reminders);
+    if (reposts) clearInterval(reposts);
     if (!env.isProduction) await bot.stop().catch(() => undefined);
     server.close();
     await prisma.$disconnect().catch(() => undefined);

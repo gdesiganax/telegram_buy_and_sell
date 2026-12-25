@@ -140,12 +140,16 @@ model MediaListing {
   photoCount            Int           @default(0)
   videoCount            Int           @default(0)
   items                 MediaItem[]
+  // Auto-repost: the locked preview's Telegram file id (re-sent each time) and when it was last reposted.
+  previewFileId         String?       @db.VarChar(255)
+  lastRepostedAt        DateTime?
   createdAt             DateTime      @default(now())
 
   @@index([sellerTgId, createdAt])
   @@index([groupChatId])
   @@index([status, createdAt])
   @@index([reviewedAt, createdAt])
+  @@index([status, lastRepostedAt])
 }
 
 model MediaItem {
