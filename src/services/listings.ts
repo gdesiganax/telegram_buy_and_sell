@@ -337,6 +337,37 @@ async function storeFiles(files: UploadedFile[], storageCaption: string): Promis
   return stored;
 }
 
+/** An upload problem with a message the seller can act on (instead of a generic 500). */
+export class ListingError extends Error {
+  constructor(
+    public readonly status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+export const STORAGE_CHANNEL_HELP =
+  "The bot can't save files to the storage channel (MEDIA_STORAGE_CHANNEL_ID). " +
+  "Add the bot to that private channel as an administrator with 'Post Messages', and check the id (it looks like -1001234567890).";
+
+/** Start-up check: can the bot post in the storage channel? Logs and DMs the admins if not. */
+export async function checkStorageChannel(): Promise<boolean> {
+  try {
+    const chat = await bot.api.getChat(env.MEDIA_STORAGE_CHANNEL_ID);
+    const me = await bot.api.getChatMember(env.MEDIA_STORAGE_CHANNEL_ID, bot.botInfo.id);
+    const canPost = me.status === "creator" || (me.status === "administrator" && me.can_post_messages !== false);
+    if (chat.type === "channel" && !canPost) throw new Error("the bot is not an administrator with 'Post Messages'");
+    log.info("storage channel ok", { title: "title" in chat ? chat.title : undefined });
+    return true;
+  } catch (err) {
+    log.error(`storage channel problem: ${String(err)}. ${STORAGE_CHANNEL_HELP}`);
+    const { notifyAdmins } = await import("./moderation");
+    await notifyAdmins(`⚠️ Uploads are failing.\n\n${STORAGE_CHANNEL_HELP}\n\nTelegram said: ${escapeHtml(String(err))}`).catch(() => undefined);
+    return false;
+  }
+}
+
 export async function createListing(input: CreateListingInput) {
   if (input.files.length === 0) throw new Error("no files");
   if (input.files.length > MAX_FILES_PER_POST) throw new Error("too many files");
@@ -344,7 +375,18 @@ export async function createListing(input: CreateListingInput) {
   const storageCaption = `#listing ${shortCode}\nseller:${input.sellerTgId} group:${input.groupChatId}\nfiles:${input.files.length}`;
 
   // 1) Originals → private storage channel.
-  const items = await storeFiles(input.files, storageCaption);
+  let items: StoredItem[];
+  try {
+    items = await storeFiles(input.files, storageCaption);
+  } catch (err) {
+    log.error("storing upload failed", { err: String(err) });
+    if (/chat not found|not enough rights|have no rights|bot is not a member|forbidden|need administrator/i.test(String(err))) {
+      void checkStorageChannel(); // tells the admins what to fix
+      throw new ListingError(503, "Uploads are temporarily unavailable. The admins have been notified, please try again later.");
+    }
+    if (/too big|too large|request entity/i.test(String(err))) throw new ListingError(413, "Telegram rejected a file as too large. Try a smaller file.");
+    throw new ListingError(502, "Couldn't save your files to Telegram. Please try again.");
+  }
   const photoCount = items.filter((i) => i.mediaType === "PHOTO").length;
   const videoCount = items.length - photoCount;
   const cover = items[0]!;
@@ -370,11 +412,20 @@ export async function createListing(input: CreateListingInput) {
     { title: input.title, description: input.description, priceKobo: input.priceKobo, mediaType: cover.mediaType, photoCount, videoCount },
     input.sellerName,
   );
-  const groupMsg = await bot.api.sendPhoto(input.groupChatId, new InputFile(preview, "locked.jpg"), {
-    caption,
-    parse_mode: "HTML",
-    reply_markup: unlockKeyboard(shortCode, input.priceKobo),
-  });
+  let groupMsg: Message.PhotoMessage;
+  try {
+    groupMsg = await bot.api.sendPhoto(input.groupChatId, new InputFile(preview, "locked.jpg"), {
+      caption,
+      parse_mode: "HTML",
+      reply_markup: unlockKeyboard(shortCode, input.priceKobo),
+    });
+  } catch (err) {
+    log.error("posting to group failed", { groupChatId: input.groupChatId, err: String(err) });
+    throw new ListingError(
+      409,
+      "The bot couldn't post in that group. A group admin needs to let the bot send messages and photos (or make it an admin), then try again.",
+    );
+  }
 
   // 4) Persist the post and all its files.
   const listing = await prisma.mediaListing.create({

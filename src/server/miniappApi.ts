@@ -8,7 +8,7 @@ import { SHORT_CODE_RE } from "../lib/ids";
 import { log } from "../lib/logger";
 import { MAX_PRICE_KOBO, MIN_PRICE_KOBO, computeFees } from "../lib/money";
 import { prisma } from "../lib/prisma";
-import { MAX_FILES_PER_POST, createListing, isGroupMember, mediaCounts } from "../services/listings";
+import { ListingError, MAX_FILES_PER_POST, createListing, isGroupMember, mediaCounts } from "../services/listings";
 import { ModerationError, REPORT_REASONS, isAdminUser, isBanned, isSuperAdmin, reportListing } from "../services/moderation";
 import { OWNED_STATUSES, confirmPaymentByReference, findOwnedOrder, sendMediaTo, startPurchase } from "../services/orders";
 import { cancelWithdrawal, getWallet, openDispute, publicWithdrawal, requestWithdrawal } from "../services/payouts";
@@ -511,7 +511,7 @@ export function apiErrorHandler(err: unknown, _req: Request, res: Response, _nex
     res.status(status).json({ error: message });
     return;
   }
-  if (err instanceof HttpError || err instanceof ModerationError) {
+  if (err instanceof HttpError || err instanceof ModerationError || err instanceof ListingError) {
     res.status(err.status).json({ error: err.message });
     return;
   }
