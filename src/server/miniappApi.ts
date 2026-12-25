@@ -433,7 +433,11 @@ export function miniappRouter(): Router {
     try {
       result = await startPurchase(me(req), shortCode);
     } catch (err) {
-      if (err instanceof paystack.PaystackError) throw new HttpError(502, "Payment provider is unavailable right now. Please try again shortly.");
+      if (err instanceof paystack.PaystackError) {
+        // 401 = our key is wrong: not something the buyer can fix by retrying. Admins get the details at start-up.
+        if (err.httpStatus === 401) throw new HttpError(503, "Payments are not set up correctly yet. The admins have been notified, please try again later.");
+        throw new HttpError(502, `Payment provider is unavailable right now (${err.message}). Please try again shortly.`);
+      }
       throw err;
     }
     if (result.kind === "unavailable") throw new HttpError(410, result.reason);

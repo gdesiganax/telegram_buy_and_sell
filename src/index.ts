@@ -6,6 +6,9 @@ import { prisma } from "./lib/prisma";
 import { TELEGRAM_WEBHOOK_PATH, TELEGRAM_WEBHOOK_SECRET, createApp } from "./server/app";
 import { checkMiniAppLinks, refreshGroupButtons } from "./services/groupButtons";
 import { checkStorageChannel } from "./services/listings";
+import { notifyAdmins } from "./services/moderation";
+import { checkSecretKey } from "./services/paystack";
+import { escapeHtml } from "./lib/text";
 import { startGroupReminders } from "./services/groupReminders";
 import { startBackgroundJobs } from "./services/orders";
 
@@ -73,6 +76,7 @@ async function main() {
   const reminders = startGroupReminders();
 
   void checkStorageChannel();
+  void checkPaystack();
 
   // Make sure group buttons open the Mini App, and update the buttons on older group messages.
   void checkMiniAppLinks().then((ok) => {
@@ -90,6 +94,22 @@ async function main() {
   };
   process.once("SIGTERM", () => void shutdown("SIGTERM"));
   process.once("SIGINT", () => void shutdown("SIGINT"));
+}
+
+/** Warn (log + DM admins) if Paystack rejects the secret key: checkout can't work without it. */
+async function checkPaystack() {
+  const res = await checkSecretKey();
+  const mode = env.PAYSTACK_SECRET_KEY.startsWith("sk_live_") ? "live" : "test";
+  if (res.ok) {
+    log.info(`paystack key ok (${mode} mode)`);
+    return;
+  }
+  const help =
+    `Paystack rejected PAYSTACK_SECRET_KEY (${mode} key): ${res.reason}. Checkout is failing for buyers.\n` +
+    "Fix: Paystack Dashboard → Settings → API Keys & Webhooks → copy the Secret Key again (make sure the dashboard is in the same Live/Test mode), " +
+    "paste it into PAYSTACK_SECRET_KEY on Render and redeploy. If the key was regenerated, the old one stops working.";
+  log.error(help.replace(/\n/g, " "));
+  await notifyAdmins(`⚠️ ${escapeHtml(help)}`).catch(() => undefined);
 }
 
 process.on("unhandledRejection", (reason) => log.error("unhandled rejection", { reason: String(reason) }));

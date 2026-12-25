@@ -47,6 +47,22 @@ async function request<T>(method: "GET" | "POST", path: string, body?: unknown):
   return json;
 }
 
+// ---------- Health ----------
+
+/**
+ * Start-up check that Paystack accepts the secret key (read-only call). Without a working key every
+ * checkout fails with "Payment provider is unavailable".
+ */
+export async function checkSecretKey(): Promise<{ ok: true } | { ok: false; reason: string }> {
+  try {
+    await request("GET", "/transaction?perPage=1");
+    return { ok: true };
+  } catch (err) {
+    if (err instanceof PaystackError) return { ok: false, reason: `${err.message} (HTTP ${err.httpStatus})` };
+    return { ok: false, reason: String(err) };
+  }
+}
+
 // ---------- Banks ----------
 
 export interface Bank {

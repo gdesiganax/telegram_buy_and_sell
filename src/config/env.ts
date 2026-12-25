@@ -3,6 +3,9 @@ import { z } from "zod";
 
 const emptyToUndefined = (v: unknown) => (typeof v === "string" && v.trim() === "" ? undefined : v);
 
+/** Keys pasted into a dashboard often pick up spaces, quotes or line breaks. */
+const cleanKey = (v: unknown) => (typeof v === "string" ? v.trim().replace(/^["']|["']$/g, "").trim() : v);
+
 const EnvSchema = z.object({
   PORT: z.coerce.number().int().positive().default(3000),
   NODE_ENV: z.enum(["development", "production"]).default("development"),
@@ -23,8 +26,8 @@ const EnvSchema = z.object({
     .string()
     .regex(/^-100\d+$/, "MEDIA_STORAGE_CHANNEL_ID must be a channel id like -1001234567890"),
   MINIAPP_SHORT_NAME: z.preprocess(emptyToUndefined, z.string().regex(/^[\w]{3,64}$/).optional()),
-  PAYSTACK_SECRET_KEY: z.string().regex(/^sk_(test|live)_/, "PAYSTACK_SECRET_KEY must start with sk_test_ or sk_live_"),
-  PAYSTACK_PUBLIC_KEY: z.string().regex(/^pk_(test|live)_/, "PAYSTACK_PUBLIC_KEY must start with pk_test_ or pk_live_"),
+  PAYSTACK_SECRET_KEY: z.preprocess(cleanKey, z.string().regex(/^sk_(test|live)_[A-Za-z0-9]+$/, "PAYSTACK_SECRET_KEY must look like sk_live_… (copy it again from Paystack, with nothing around it)")),
+  PAYSTACK_PUBLIC_KEY: z.preprocess(cleanKey, z.string().regex(/^pk_(test|live)_[A-Za-z0-9]+$/, "PAYSTACK_PUBLIC_KEY must look like pk_live_… (copy it again from Paystack, with nothing around it)")),
   // Telegram user id of the owner. Only this account can open the admin section until it assigns other admins.
   SUPER_ADMIN_TG_ID: z.preprocess(emptyToUndefined, z.string().regex(/^\d{3,20}$/, "SUPER_ADMIN_TG_ID must be a numeric Telegram user id").optional()),
   PLATFORM_FEE_PERCENT: z.coerce.number().min(0).max(50).default(5),
