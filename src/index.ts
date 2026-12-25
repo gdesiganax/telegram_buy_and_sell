@@ -4,6 +4,7 @@ import { registerHandlers } from "./bot/handlers";
 import { log } from "./lib/logger";
 import { prisma } from "./lib/prisma";
 import { TELEGRAM_WEBHOOK_PATH, TELEGRAM_WEBHOOK_SECRET, createApp } from "./server/app";
+import { checkMiniAppLinks, refreshGroupButtons } from "./services/groupButtons";
 import { startGroupReminders } from "./services/groupReminders";
 import { startBackgroundJobs } from "./services/orders";
 
@@ -60,6 +61,11 @@ async function main() {
 
   const sweeper = startBackgroundJobs();
   const reminders = startGroupReminders();
+
+  // Make sure group buttons open the Mini App, and update the buttons on older group messages.
+  void checkMiniAppLinks().then((ok) => {
+    if (ok) refreshGroupButtons().catch((err) => log.error("refreshing group buttons failed", { err: String(err) }));
+  });
 
   const shutdown = async (signal: string) => {
     log.info(`received ${signal}, shutting down`);

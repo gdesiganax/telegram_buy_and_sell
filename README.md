@@ -109,6 +109,7 @@ The viewer loads files through `/api/admin-media/...` using signed links that ex
 3. **Configure the Mini App (required).** Every bot button opens the Mini App. In groups (Unlock, Report, Sell) that has to go through `t.me/...?startapp=` links, because Telegram does not allow `web_app` buttons in groups, and those links only work once a Mini App is set up here. Pick one option:
    - **Main Mini App (simplest):** BotFather → your bot → *Bot Settings* → *Configure Mini App* → *Enable Mini App*, then set the URL to `https://<your-service>.onrender.com/`. Links look like `https://t.me/<bot>?startapp=sell_<groupId>`. Leave `MINIAPP_SHORT_NAME` empty.
    - **Named Mini App:** send `/newapp` with the same URL and pick a short name, e.g. `market`. Set `MINIAPP_SHORT_NAME=market`. Links look like `https://t.me/<bot>/market?startapp=...`.
+   - If neither is set up, group buttons open the bot chat instead. The server checks this on start-up: it logs an error and DMs the admins with these steps. Once it's fixed, the server updates the buttons on existing pinned launchers and posts by itself (spaced out to respect Telegram's limits).
 4. **Create the storage channel (`MEDIA_STORAGE_CHANNEL_ID`):**
    1. Create a **private** Telegram channel, e.g. "Media Vault". Keep it private, because anyone who joins it could see the originals.
    2. Add your bot as an **administrator** with permission to *Post Messages*.

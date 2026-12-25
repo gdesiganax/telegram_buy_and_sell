@@ -1,6 +1,6 @@
-import { GrammyError, InlineKeyboard } from "grammy";
+import { GrammyError } from "grammy";
 import { bot } from "../bot/bot";
-import { startAppLink } from "../bot/links";
+import { launcherKeyboard } from "./groupButtons";
 import { env } from "../config/env";
 import { log } from "../lib/logger";
 import { prisma } from "../lib/prisma";
@@ -31,7 +31,7 @@ async function remindGroup(groupChatId: string, previousMessageId: number | null
     const msg = await bot.api.sendMessage(groupChatId, reminderText(), {
       parse_mode: "HTML",
       disable_notification: true,
-      reply_markup: new InlineKeyboard().url("📸 Sell Photo / Video", startAppLink(`sell_${groupChatId}`)),
+      reply_markup: launcherKeyboard(groupChatId),
     });
     await prisma.groupConfig.update({ where: { groupChatId }, data: { reminderMessageId: msg.message_id, lastReminderAt: new Date() } });
   } catch (err) {

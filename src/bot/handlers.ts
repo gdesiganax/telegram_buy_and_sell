@@ -11,6 +11,7 @@ import { escapeHtml, truncate } from "../lib/text";
 import { isGroupAdmin } from "../services/listings";
 import { isAdminUser, isBanned, reportListing } from "../services/moderation";
 import { paymentInstructions, sendMediaTo, startPurchase } from "../services/orders";
+import { MINI_APP_SETUP_HELP, groupLinksOpenMiniApp, launcherKeyboard } from "../services/groupButtons";
 import { SELL_PITCH } from "../services/groupReminders";
 import { getWallet } from "../services/payouts";
 import { upsertUser } from "../services/users";
@@ -89,7 +90,7 @@ async function sendPaymentError(chatId: string, err: unknown) {
 // ---------------------------------------------------------------------------
 
 async function postLauncher(groupChatId: string, title: string | undefined) {
-  const kb = new InlineKeyboard().url("📸 Sell Photo / Video", startAppLink(`sell_${groupChatId}`));
+  const kb = launcherKeyboard(groupChatId);
   const msg = await bot.api.sendMessage(
     groupChatId,
     `📸 <b>Sell photos & videos${title ? ` in ${escapeHtml(title)}` : ""}</b>\n\n` +
@@ -307,6 +308,9 @@ export function registerHandlers() {
       return;
     }
     await registerGroup(groupChatId, "title" in ctx.chat ? ctx.chat.title : undefined, String(ctx.from.id));
+    if (!groupLinksOpenMiniApp()) {
+      await bot.api.sendMessage(ctx.from.id, `⚠️ ${MINI_APP_SETUP_HELP}`).catch(() => undefined);
+    }
   });
 
   // /sell in a group: quick link to the Mini App
@@ -325,7 +329,7 @@ export function registerHandlers() {
       return;
     }
     await ctx.reply("📸 Sell a photo or video in this group:", {
-      reply_markup: new InlineKeyboard().url("📸 Sell Photo / Video", startAppLink(`sell_${groupChatId}`)),
+      reply_markup: launcherKeyboard(groupChatId),
     });
   });
 
