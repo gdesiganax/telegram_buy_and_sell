@@ -52,7 +52,16 @@ async function main() {
     });
     log.info("telegram webhook set");
   } else {
-    // bot.start() removes any webhook and long-polls.
+    // bot.start() removes any webhook and long-polls. Don't let a local dev run take the live bot away from
+    // the deployed server: if a webhook to another host is set, skip polling unless FORCE_POLLING=true.
+    const hook = await bot.api.getWebhookInfo().catch(() => null);
+    if (hook?.url && process.env.FORCE_POLLING !== "true") {
+      log.error(
+        `This bot is live on ${new URL(hook.url).host} (webhook set). Not starting long polling, so the deployed bot keeps working. ` +
+          "Use a separate test bot token for local development, or set FORCE_POLLING=true to take over.",
+      );
+      return;
+    }
     void bot.start({
       allowed_updates: [...ALLOWED_UPDATES],
       onStart: () => log.info("bot long polling started (development)"),

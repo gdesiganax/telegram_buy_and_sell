@@ -50,7 +50,11 @@ if (!parsed.success) {
 
 const data = parsed.data;
 
-if (data.NODE_ENV === "production" && !data.WEBHOOK_URL) {
+if (process.env.RENDER === "true" && data.NODE_ENV !== "production") {
+  console.warn("Running on Render without NODE_ENV=production: using webhook mode anyway. Set NODE_ENV=production in Render's environment.");
+}
+
+if ((data.NODE_ENV === "production" || process.env.RENDER === "true") && !data.WEBHOOK_URL) {
   console.error("Invalid environment configuration:\n  - WEBHOOK_URL: required when NODE_ENV=production");
   process.exit(1);
 }
@@ -61,7 +65,8 @@ if (!data.SUPER_ADMIN_TG_ID) {
 
 export const env = {
   ...data,
-  isProduction: data.NODE_ENV === "production",
+  // Render always runs the live bot (webhook mode), even if NODE_ENV was left out of its settings.
+  isProduction: data.NODE_ENV === "production" || process.env.RENDER === "true",
 };
 
 export type Env = typeof env;
